@@ -13,15 +13,19 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 from typing import cast
 
-from .conversion import ROUTES, capabilities, convert
-from .document import inspect, plan
+from .artifacts import output
+from .conversion import convert
+from .document import objects, plan
 from .engine import format_doc
-from .manuscript import Index
+from .gateway import describe
+from .manuscript import Index, changes
 from .pages import audit
 from .pdf_import import read_pdf, render_page
 from .profile import Profile
 from .publication import publish_manuscript
 from .review import save
+from .routes import ROUTES, capabilities
+from .wordml import load_doc
 
 ASSETS = Path(__file__).parent / "assets" / "studio"
 
@@ -36,7 +40,9 @@ class Workspace:
             raise ValueError("Unsupported document type")
         key = secrets.token_hex(16)
         source = self.root / (key + ext)
-        with source.open("xb") as file:
+        if size <= 0:
+            raise ValueError("Empty document. Add content before uploading.")
+        with output(source, ext) as temp, temp.open("wb") as file:
             while size:
                 part = stream.read(min(1 << 20, size))
                 if not part:
@@ -49,22 +55,28 @@ class Workspace:
     def run(self, action, data, work):
         if action == "engines":
             return capabilities()
-        src = self.files[data["key"]]
         if action == "discard":
-            self.files.pop(data["key"], None)
-            src.unlink(missing_ok=True)
+            existing = self.files.pop(data["key"], None)
+            if existing:
+                existing.unlink(missing_ok=True)
             return {}
+        src = self.files[data["key"]]
         if action == "info":
             if src.suffix == ".pdf":
                 return read_pdf(src)
             if src.suffix == ".docx":
-                info = inspect(src)
-                index = Index.build(src)
-                return dict(objects=info["objects"], blocks=index.rows)
+                doc = load_doc(src)
+                index = Index.build(src, doc)
+                return dict(objects=objects(doc), blocks=index.rows)
         if action == "page" and src.suffix == ".pdf":
             dest = work / "page.png"
             dest.write_bytes(render_page(src, int(data["page"])))
             return dest
+        if action == "compare":
+            baseline = self.files[data["earlier"]]
+            if src.suffix not in (".md", ".docx") or src.suffix != baseline.suffix:
+                raise ValueError("Select two versions of the same document type.")
+            return changes(src, baseline, data.get("cursor", 0))
         if action == "convert":
             mode = data["mode"]
             dest = work / ("result" + ROUTES[mode][1])
@@ -74,6 +86,9 @@ class Workspace:
                 mode,
                 embed_source=data.get("embed", False),
                 toc=data.get("toc", False),
+                tex=data.get("tex", "xelatex"),
+                from_section=data.get("from_section", 1),
+                dpi=data.get("dpi", 200),
                 language=data.get("language", "eng"),
             )
             return dest
@@ -82,7 +97,7 @@ class Workspace:
             if data.get("profile")
             else Profile.model_validate(data["rules"])
         )
-        baseline = self.files.get(data.get("baseline"))
+        baseline = self.files[data["baseline"]] if data.get("baseline") else None
         if action == "audit" and src.suffix == ".pdf":
             report = audit(src, profile, images=True, baseline=baseline)
             dest = work / "review.html"
@@ -108,6 +123,9 @@ class Workspace:
 
 
 class Handler(BaseHTTPRequestHandler):
+    # Do not leave an idle browser connection holding shutdown open.
+    timeout = 60
+
     @property
     def studio(self):
         return cast("StudioServer", self.server)
@@ -163,7 +181,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(403)
             return
         try:
-            size = int(self.headers["Content-Length"])
+            size = int(self.headers.get("Content-Length", "-1"))
+            if size < 0 or self.headers.get("Transfer-Encoding"):
+                raise ValueError("Expected a fixed content length")
             space = self.studio.space
             if self.path.startswith("/upload/"):
                 self.respond(space.upload(self.path.removeprefix("/upload/"), self.rfile, size))
@@ -179,7 +199,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ConnectionError, BrokenPipeError):
             return
         except Exception as error:
-            self.respond({"error": str(error)}, status=400)
+            detail = describe(error, self.studio.space.root)
+            self.respond({"error": detail["message"], "code": detail["code"]}, status=400)
 
 
 class StudioServer(ThreadingHTTPServer):

@@ -9,7 +9,9 @@ from threading import Lock
 from docx.oxml.ns import qn
 from markdown_it import MarkdownIt
 
-from .document import blocks, load_doc, revision
+from .artifacts import RevisionConflict
+from .document import blocks, revision
+from .wordml import load_doc
 
 
 def markdown_rows(source):
@@ -113,7 +115,7 @@ class Index:
         for _, start in stack:
             sections[rows[start]["id"]] = (start, len(rows))
         if revision(path) != version:
-            raise ValueError("Document changed while reading")
+            raise RevisionConflict("Document changed while reading")
         return cls(version, rows, sections)
 
     def window(self, query="", cursor=0, limit=20, *, section=None, kind=None):
@@ -143,7 +145,16 @@ class Session:
         self._key = None
         self._index = None
 
-    def read(self, path: Path, **options):
+    def read(self, path: Path, *, query="", cursor=None, limit=None, section=None, kind=None):
+        if path.suffix.lower() == ".pdf":
+            from .pdf_import import read_pdf
+
+            if section or kind:
+                raise ValueError("Section and kind filters require Markdown or Word")
+            return read_pdf(path, 1 if cursor is None else cursor, 1 if limit is None else limit, query)
+        if path.suffix.lower() not in (".docx", ".md"):
+            raise ValueError("Use DOCX, Markdown or PDF")
+
         stat = path.stat()
         key = (
             path.resolve(),
@@ -158,10 +169,80 @@ class Session:
                 self._index = Index.build(path)
                 self._key = key
             index = self._index
-        return index.window(**options)
+        return index.window(
+            query,
+            0 if cursor is None else cursor,
+            20 if limit is None else limit,
+            section=section,
+            kind=kind,
+        )
 
 
 def read_blocks(
     path: Path, query: str = "", cursor: int = 0, limit: int = 20, *, section=None, kind=None
 ):
     return Index.build(path).window(query, cursor, limit, section=section, kind=kind)
+
+
+def _stationary(order: list[int]) -> set[int]:
+    """Longest increasing subsequence of baseline positions in the new manuscript."""
+    from bisect import bisect_left
+
+    ends: list[int] = []
+    previous = {}
+    for position in order:
+        i = bisect_left(ends, position)
+        previous[position] = ends[i - 1] if i else None
+        if i == len(ends):
+            ends.append(position)
+        else:
+            ends[i] = position
+    keep = set()
+    if ends:
+        tail = ends[-1]
+        while tail is not None:
+            keep.add(tail)
+            tail = previous[tail]
+    return keep
+
+
+def changes(path: Path, baseline: Path, cursor: int = 0, limit: int = 20) -> dict:
+    """A text and paragraph-style diff, including moves. Repeated blocks pair by occurrence."""
+    if cursor < 0 or limit < 1:
+        raise ValueError("Use a nonnegative cursor and positive limit")
+    if path.suffix.lower() not in (".docx", ".md") or path.suffix.lower() != baseline.suffix.lower():
+        raise ValueError("Select two Word documents or two Markdown files")
+    before, after = Index.build(baseline), Index.build(path)
+    old = {b["id"]: b for b in before.rows}
+    order = [old[b["id"]]["paragraph"] for b in after.rows if b["id"] in old]
+    keep = _stationary(order)
+    counts = Counter()
+    window = []
+    total = 0
+
+    def record(kind, prior, current):
+        nonlocal total
+        counts[kind] += 1
+        if cursor <= total < cursor + limit:
+            window.append(dict(change=kind, before=prior, after=current))
+        total += 1
+
+    for row in after.rows:
+        previous = old.pop(row["id"], None)
+        if not previous:
+            record("inserted", None, row)
+            continue
+        moved = previous["paragraph"] not in keep
+        edited = any(row.get(k) != previous.get(k) for k in ("text", "style", "kind", "level"))
+        if edited or moved:
+            record("moved_edited" if moved and edited else "moved" if moved else "edited", previous, row)
+    for previous in old.values():
+        record("removed", previous, None)
+    return dict(
+        revision=after.revision,
+        baseline_revision=before.revision,
+        changes=window,
+        counts=dict(counts),
+        total=total,
+        next_cursor=cursor + limit if cursor + limit < total else None,
+    )

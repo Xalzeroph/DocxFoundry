@@ -13,44 +13,17 @@ from zipfile import ZipFile
 
 import pypdfium2 as pdfium
 
-from .document import load_doc, objects, revision
-from .engine import compile_source, finalize, output
+from .artifacts import RevisionConflict, output
+from .document import objects, revision
+from .engine import compile_source, finalize
 from .pages import PDF_LOCK
 from .pdf_import import import_pdf, opened_page, page_text
+from .routes import ROUTES
 from .sources import attach, recover
-from .tools import pandoc, require, tool
+from .tools import pandoc, require
+from .wordml import load_doc
 
-ROUTES = {
-    "word": (".docx", ".pdf"),
-    "office": (".docx", ".pdf"),
-    "latex": (".docx", ".pdf"),
-    "layout": (".pdf", ".docx"),
-    "reflow": (".pdf", ".docx"),
-    "text": (".pdf", ".docx"),
-    "facsimile": (".pdf", ".docx"),
-    "ocr": (".pdf", ".docx"),
-    "markdown": (".docx", ".md"),
-    "compose": (".md", ".docx"),
-    "article": (".md", ".pdf"),
-    "md-tex": (".md", ".tex"),
-    "word-tex": (".docx", ".tex"),
-    "tex-word": (".tex", ".docx"),
-    "pdf-md": (".pdf", ".md"),
-    "recover-word": (".pdf", ".docx"),
-    "recover-md": (".pdf", ".md"),
-}
 CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]")
-
-
-def capabilities():
-    return {
-        "platform": sys.platform,
-        "tools": {
-            n: tool(n)
-            for n in ("pandoc", "quarto", "xelatex", "tectonic", "soffice", "tesseract", "pdf2docx")
-        },
-        "routes": {name: dict(source=a, target=b) for name, (a, b) in ROUTES.items()},
-    }
 
 
 def _run(args, work, env=None):
@@ -279,7 +252,7 @@ def convert(
         raise ValueError("Specify installed Tesseract languages such as chi_sim+eng")
     version = revision(src)
     if expected is not None and expected != version:
-        raise ValueError("Stale source revision")
+        raise RevisionConflict("Stale source revision")
     result: dict[str, object] = dict(mode=mode, source_revision=version, document=str(dest))
     with output(dest.absolute(), dest.suffix.lower()) as tmp:
         if dest.suffix.lower() == ".pdf":
@@ -344,6 +317,6 @@ def convert(
             result["objects"] = objects(doc)
             result["paragraphs"] = len(doc.paragraphs)
         if revision(src) != version:
-            raise ValueError("Source changed during conversion")
+            raise RevisionConflict("Source changed during conversion")
     result["revision"] = revision(dest)
     return result

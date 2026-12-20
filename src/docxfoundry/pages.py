@@ -2,10 +2,12 @@
 
 import base64
 from io import BytesIO
+from math import ceil
 from pathlib import Path
 from threading import RLock
 
 import pypdfium2 as pdfium
+from PIL import Image
 from pypdfium2 import raw
 
 from .alignment import compare, fingerprints
@@ -39,8 +41,19 @@ def lines(text, height):
         yield ((height - (low + high) / 2) * POINT, x * POINT, value.strip())
 
 
+def raster(page, scale, crop=(0, 0, 0, 0)):
+    """Bound native allocations before PDFium renders, including rotated crops."""
+    w, h = page.get_size()
+    left, bottom, right, top = crop
+    width = ceil(w * scale) - ceil(left * scale) - ceil(right * scale)
+    height = ceil(h * scale) - ceil(top * scale) - ceil(bottom * scale)
+    if min(width, height) <= 0 or (Image.MAX_IMAGE_PIXELS and width * height > Image.MAX_IMAGE_PIXELS):
+        raise ValueError("Raster outside the supported pixel range. Reduce DPI or adjust the crop.")
+    return page.render(scale=scale, crop=crop)
+
+
 def preview(page, width):
-    bitmap = page.render(scale=width / page.get_width())
+    bitmap = raster(page, width / page.get_width())
     try:
         out = BytesIO()
         bitmap.to_pil().convert("RGB").save(out, "JPEG", quality=82)

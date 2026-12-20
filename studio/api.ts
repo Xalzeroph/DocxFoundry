@@ -13,7 +13,17 @@ export type FileTab = {
 export type Engines = {
   platform: string;
   tools: Record<string, string | null>;
-  routes: Record<string, { source: string; target: string }>;
+  routes: Record<
+    string,
+    {
+      source: string;
+      target: string;
+      labels: string[];
+      available: boolean;
+      missing: string[];
+      external: boolean;
+    }
+  >;
 };
 export type Plan = {
   revision: string;
@@ -26,13 +36,10 @@ export async function post(action: string, body: Blob | string) {
     body,
     headers: { Authorization: "Bearer " + secret },
   });
-  if (!response.ok)
-    throw new Error(
-      await response
-        .json()
-        .then((d) => d.error)
-        .catch(() => response.statusText),
-    );
+  if (!response.ok) {
+    const issue = await response.json().catch(() => ({ error: response.statusText }));
+    throw new Error(issue.error || response.statusText);
+  }
   return response;
 }
 export async function call<T>(action: string, data: object): Promise<T> {
@@ -58,7 +65,13 @@ export async function openFile(file: File): Promise<FileTab> {
   const name = file.name,
     ext = name.slice(name.lastIndexOf(".")).toLowerCase();
   if (ext === ".md" || ext === ".tex")
-    return { id: crypto.randomUUID(), name, ext, key: "", text: await file.text() };
+    return {
+      id: crypto.randomUUID(),
+      name,
+      ext,
+      key: "",
+      text: new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer()),
+    };
   if (![".docx", ".pdf"].includes(ext)) throw new Error("DOCX · PDF · Markdown · TeX");
   const key = await upload(ext, file);
   try {
@@ -66,5 +79,18 @@ export async function openFile(file: File): Promise<FileTab> {
   } catch (e) {
     discard(key);
     throw e;
+  }
+}
+
+export async function withUploads<T>(fn: (send: typeof upload) => Promise<T>): Promise<T> {
+  const keys: string[] = [];
+  try {
+    return await fn(async (ext, file) => {
+      const key = await upload(ext, file);
+      keys.push(key);
+      return key;
+    });
+  } finally {
+    keys.forEach(discard);
   }
 }

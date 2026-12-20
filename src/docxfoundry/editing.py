@@ -11,9 +11,10 @@ from docx.oxml.ns import qn
 from docx.text.run import Run
 from pydantic import BaseModel, ConfigDict, Field
 
-from .document import Block, blocks, load_doc, revision, xml
-from .engine import output
+from .artifacts import RevisionConflict, output
+from .document import Block, blocks, revision
 from .manuscript import read_blocks
+from .wordml import load_doc, xml
 
 
 class Edit(BaseModel):
@@ -126,7 +127,7 @@ def patch(
 ) -> dict:
     """Apply one revision-bound batch to a new file, or prepare it entirely in memory."""
     if not edits or not expected or revision(path) != expected:
-        raise ValueError("Missing edits or stale revision. Read the source again.")
+        raise RevisionConflict("Missing edits or stale revision. Read the source again.")
     if author is not None and not author.strip():
         raise ValueError("Provide a nonempty author")
     grouped = defaultdict(list)
@@ -155,7 +156,7 @@ def patch(
         with output(dest, ".docx") as tmp:
             doc.save(str(tmp))
             if revision(path) != expected:
-                raise ValueError("Source changed before publication")
+                raise RevisionConflict("Source changed before publication")
         result.update(document=str(dest), revision=revision(dest))
     return result
 

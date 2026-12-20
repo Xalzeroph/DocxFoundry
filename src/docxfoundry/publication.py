@@ -4,11 +4,13 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from .artifacts import RevisionConflict, write
 from .conversion import convert
 from .document import revision
 from .engine import compile_source, finalize, format_doc
+from .headers import office_print_copy
 from .pages import audit, summary
-from .profile import Profile, write
+from .profile import Profile
 from .review import save
 
 
@@ -25,7 +27,7 @@ def publish_manuscript(
         raise FileExistsError(folder)
     version = revision(source)
     if expected and version != expected:
-        raise ValueError("Source changed. Read again.")
+        raise RevisionConflict("Source changed. Read again.")
     folder.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=folder.parent) as temp:
         work = Path(temp)
@@ -45,7 +47,8 @@ def publish_manuscript(
             doc = release / "document.docx"
             ready.rename(doc)
             pdf = release / "document.pdf"
-            convert(doc, pdf, "office")
+            printable = office_print_copy(doc, work / "print.docx", profile)
+            convert(printable, pdf, "office")
         else:
             raise ValueError("Profile-based publishing needs word or office")
         report = audit(pdf, profile, images=True, baseline=baseline)
@@ -59,7 +62,7 @@ def publish_manuscript(
         )
         write(release / "receipt.json", json.dumps(receipt, ensure_ascii=False, indent=2))
         if revision(source) != version:
-            raise ValueError("Source changed during publishing")
+            raise RevisionConflict("Source changed during publishing")
         if folder.exists():
             raise FileExistsError(folder)
         release.rename(folder)

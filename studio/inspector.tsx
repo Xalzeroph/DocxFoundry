@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
-import { type FileTab, type Engines, type Plan, call, discard, download, post, upload } from "./api";
-import { labels, FilePick } from "./widgets";
+import { type FileTab, type Engines, type Plan, call, download, post, withUploads } from "./api";
+import { FilePick } from "./widgets";
 import { Download, FileCheck2, Check, ArrowRight, Settings2, FileOutput, ScanLine } from "lucide-react";
 
-const enginesPromise = call<Engines>("engines", {});
-interface Props {
+import { Comparison } from "./comparison";
+function routesForPublishing(engines?: Engines) {
+  return ["word", "office"].filter((id) => engines?.routes[id]?.available);
+}
+export interface Props {
+  engines?: Engines;
   visible: boolean;
   busy: string;
 
@@ -15,12 +19,11 @@ interface Props {
   fail: (msg: string) => void;
 }
 
-export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
+export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Props) {
   const markdown = doc.ext === ".md",
     pdf = doc.ext === ".pdf",
     word = doc.ext === ".docx";
-  const [engines, env] = useState<Engines>(),
-    [mode, choose] = useState(""),
+  const [mode, choose] = useState(""),
     [embed, attach] = useState(false),
     [toc, contents] = useState(false),
     [ocr, setOcr] = useState("eng");
@@ -30,31 +33,31 @@ export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
   const [margin, mm] = useState(25),
     [binding, gutter] = useState(0),
     [anchor, detect] = useState("none");
-  const routes = Object.entries(engines?.routes || {}).filter(
-    ([m, r]) =>
-      r.source === doc.ext && (["reflow", "word"].includes(m) ? engines?.platform === "win32" : true),
-  );
-  const route = routes.find(([m]) => m === mode) || routes.find(([m]) => m === "article") || routes[0];
+  const [fit, setFit] = useState(false);
+  const [resolution, dpi] = useState(200),
+    [section, start] = useState(1),
+    [compiler, useCompiler] = useState(""),
+    [preferred, setPreferred] = useState("");
+  const routes = Object.entries(engines?.routes || {}).filter(([, r]) => r.source === doc.ext);
+  const route =
+    routes.find(([m]) => m === mode) ||
+    routes.find(([m, r]) => m === "article" && r.available) ||
+    routes.find(([, r]) => r.available) ||
+    routes[0];
   const outputPdf = route?.[1].target === ".pdf",
     typeset = ["latex", "article"].includes(route?.[0]);
-  useEffect(() => {
-    enginesPromise.then(env).catch((e) => fail(e.message));
-  }, []);
-
+  const renderers = routesForPublishing(engines);
+  const renderer = renderers.includes(preferred) ? preferred : renderers[0];
+  const compilers = ["xelatex", "tectonic"].filter((name) => engines?.tools[name]);
+  const publishable = !!renderer && (!markdown || !!engines?.routes.compose.available);
   useEffect(() => {
     proposal(undefined);
     attach(false);
     contents(false);
-  }, [doc.key, profile, margin, binding, anchor]);
+  }, [doc.key, profile, margin, binding, anchor, fit]);
   function perform(action: string, label: string) {
     void run(label + " · " + doc.name, async () => {
-      const tmp: string[] = [];
-      async function send(ext: string, blob: Blob) {
-        const key = await upload(ext, blob);
-        tmp.push(key);
-        return key;
-      }
-      try {
+      await withUploads(async (send) => {
         const key = doc.key || (await send(doc.ext, new Blob([doc.text || ""])));
         const config = {
           key,
@@ -68,8 +71,12 @@ export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
             name: doc.name,
             page_mm: { top: margin, left: margin, bottom: margin, right: margin, gutter: binding },
             anchor,
+            fit_tables: fit,
           },
-          renderer: engines?.platform === "win32" ? "word" : "office",
+          renderer,
+          tex: typeset ? compiler || compilers[0] : undefined,
+          dpi: resolution,
+          from_section: route?.[0] === "latex" ? section : 1,
           mode: route?.[0],
           embed: action === "convert" && outputPdf && embed,
           toc: typeset && toc,
@@ -100,9 +107,7 @@ export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
             ),
           );
         download(file, doc.name.slice(0, -doc.ext.length) + ext);
-      } finally {
-        tmp.forEach(discard);
-      }
+      });
     });
   }
   if (!visible) return null;
@@ -115,10 +120,39 @@ export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
       <select aria-label="Format" value={route?.[0] || ""} onChange={(e) => choose(e.target.value)}>
         {routes.map(([key, r]) => (
           <option value={key} key={key}>
-            {r.target.slice(1).toUpperCase()} · {labels[key]?.[+zh] || key}
+            {r.target.slice(1).toUpperCase()} · {r.labels[+zh]}
+            {r.available ? "" : " · " + t("Unavailable", "缺少组件")}
           </option>
         ))}
       </select>
+      {route && !route[1].available && (
+        <p role="status" className="warn">
+          {t("Missing on this device", "本机缺少")} · {route[1].missing.join(", ")}
+        </p>
+      )}
+      {typeset && compilers.length > 0 && (
+        <select
+          aria-label="TeX engine"
+          value={compiler || compilers[0]}
+          onChange={(e) => useCompiler(e.target.value)}
+        >
+          {compilers.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      )}
+      {route?.[0] === "latex" && (
+        <label className="check">
+          {t("First section", "起始节")}
+          <input type="number" min={1} value={section} onChange={(e) => start(Number(e.target.value))} />
+        </label>
+      )}
+      {["ocr", "facsimile"].includes(route?.[0]) && (
+        <label className="check">
+          DPI
+          <input type="number" min={1} value={resolution} onChange={(e) => dpi(Number(e.target.value))} />
+        </label>
+      )}
       {typeset && (
         <label className="check">
           <input type="checkbox" checked={toc} onChange={(e) => contents(e.target.checked)} />
@@ -144,7 +178,7 @@ export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
       )}
       <button
         className="primary"
-        disabled={!route || !!busy}
+        disabled={!route?.[1].available || !!busy}
         onClick={() => perform("convert", route[1].target)}
       >
         <Download />
@@ -185,6 +219,12 @@ export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
                   </label>
                 ))}
               </div>
+              {!pdf && (
+                <label className="check">
+                  <input type="checkbox" checked={fit} onChange={(e) => setFit(e.target.checked)} />
+                  {t("Fit inline tables to column", "表格适配正文宽度")}
+                </label>
+              )}
               <select aria-label="Anchor" value={anchor} onChange={(e) => detect(e.target.value)}>
                 <option value="none">{t("Bounds only", "仅检查边界")}</option>
                 <option value="first">{t("Align first line", "首行对齐")}</option>
@@ -230,20 +270,42 @@ export function Inspector({ visible, busy, doc, t, zh, run, fail }: Props) {
               )}
             </>
           )}
+          {!pdf && renderers.length > 1 && (
+            <select
+              aria-label="Publishing engine"
+              value={renderer}
+              onChange={(e) => setPreferred(e.target.value)}
+            >
+              {renderers.map((id) => (
+                <option value={id} key={id}>
+                  {engines?.routes[id].labels[+zh]}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             className="secondary"
-            disabled={!!busy}
+            disabled={!!busy || (!pdf && !publishable)}
             onClick={() => perform(pdf ? "audit" : "publish", pdf ? "HTML" : "ZIP")}
           >
             <FileCheck2 />
             {pdf ? t("Review PDF", "复核 PDF") : t("Publish package", "生成交付包")}
           </button>
-          {!pdf && (
+          {!pdf && engines && (
             <p>
-              {t("Word, PDF and layout review using ", "生成 Word、PDF 和复核报告。使用 ")}
-              {engines?.platform === "win32" ? "Microsoft Word" : "LibreOffice"}.
+              {publishable
+                ? t("Word, PDF and review via ", "生成 Word、PDF 和复核报告，使用 ") +
+                  (renderer === "word" ? "Microsoft Word" : "LibreOffice")
+                : t("Requires ", "需要 ") +
+                  [
+                    ...(!renderer
+                      ? [t("Microsoft Word or LibreOffice", "Microsoft Word 或 LibreOffice")]
+                      : []),
+                    ...(markdown ? engines.routes.compose.missing : []),
+                  ].join(", ")}
             </p>
           )}
+          {(markdown || word) && <Comparison doc={doc} busy={busy} run={run} t={t} />}
         </>
       )}
       <p>{t("Use external engines only with trusted documents.", "仅用外部引擎处理可信文稿。")}</p>

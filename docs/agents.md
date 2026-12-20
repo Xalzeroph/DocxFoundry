@@ -1,80 +1,63 @@
-# Agent integration · Agent 接入
+# One MCP tool for the document workspace
 
-[English](../README.md) · [简体中文](../README.zh-CN.md) · [Tool instructions](../skills/docxfoundry/SKILL.md)
+[English](../README.md) · [简体中文](../README.zh-CN.md) · [Sample request](../examples/agent.json)
 
-## Start a session · 启动
+## Connect a client · 客户端配置
 
-Install the optional dependency in the checkout. Give each client a dedicated manuscript folder and absolute paths. Replace both sample paths. Windows accepts forward slashes in these paths.
-
-在项目目录安装 MCP 扩展。将下方的项目路径和工作目录替换为两个独立的绝对路径。工作目录只放本次允许读取的资料。
+Use a dedicated folder containing only the documents the client may access. Run these commands from the checkout. The first command works with the base package. The other commands install the MCP transport and print settings for the selected client.
 
 ~~~sh
+uv run --locked docxfoundry call --root examples examples/agent.json
 uv sync --locked --extra agent
+uv run --no-sync docxfoundry mcp-config --root examples
+uv run --no-sync docxfoundry mcp-config --root examples --format vscode
+uv run --no-sync docxfoundry mcp-config --root examples --format codex
 ~~~
+
+Merge **one** generated entry into the client's settings. Use JSON for `mcpServers`, VS Code JSON for `servers` or TOML for `mcp_servers`. Restart the client. The command uses the current interpreter in isolated mode, independent of the launch directory. Regenerate settings if you move the installation or workspace. Keep the agent extra installed when syncing the environment.
+
+将 `examples` 换成单独存放资料的目录。按客户端选择一份配置，合并到现有设置后重启客户端。程序不会替你改全局配置。工作目录或 Python 环境迁移后重新生成。直接运行 `call` 时，省略请求文件即可从标准输入读取 JSON。
+
+## Call `docxfoundry`
+
+The server advertises one tool. Send `{}` to list actions. Each request takes `action` and `params`. For a specific schema, including nested edit fields, ask for it by name.
 
 ~~~json
-{
-  "mcpServers": {
-    "docxfoundry": {
-      "command": "uv",
-      "args": [
-        "run", "--directory", "/path/to/DocxFoundry", "--frozen", "--extra", "agent",
-        "docxfoundry", "mcp", "--root", "/path/to/manuscript"
-      ]
-    }
-  }
-}
+{"action":"help","params":{"action":"patch_docx"}}
 ~~~
 
-## Choose the smallest useful result · 按需读取
+With `examples` as root, this request returns the headings in one manuscript.
 
-| Task | MCP | Result |
+~~~json
+{"action":"read","params":{"document":"aliasing.md","kind":"heading"}}
+~~~
+
+| Task | Actions | Result |
 |---|---|---|
-| Inventory · 文档清点 | `inspect_docx` | Outline, sections and object counts |
-| Locate · 定位 | `read_docx` | Paragraphs and table text, revision and next cursor |
-| Inspect a template · 提取规范 | `extract_profile` | Observed style and section values |
-| Plan · 预览排版 | `plan_format` | Changes, revision and profile_revision |
-| Apply · 另存排版稿 | `apply_format` | Rechecks both revisions before applying |
-| Suggest · 单处修订 | `track_edit` | One uniquely matched change |
-| Review · 批量审阅 | `patch_docx` | Targeted changes and comments, preview defaults to true |
-| Markdown · 读稿 | `read_markdown` | Heading scopes, line ranges and source blocks |
-| Structure · 结构编辑 | `revise_blocks` | Preview or commit one batch to a new file |
-| Publish · 交付 | `release_manuscript` | Apply a profile, render and audit a delivery folder |
-| Read PDF · 查看页面文字 | `read_pdf_pages` | Searchable text, physical page and OCR hint |
-| View PDF · 查看视觉效果 | `preview_page` | One PNG returned to the client, no file written |
-| Audit · 排版检查 | `audit_pdf` | Page exceptions without thumbnails |
-| Discover · 查询可用转换 | `conversion_modes` | Enabled modes and file types |
-| Export · 转换另存 | `convert_document` | Output path, digest and engine-specific details |
+| Discover | `help`, `conversion_modes` | Action schemas, enabled routes and missing tools |
+| Inspect | `read`, `inspect_docx`, `extract_profile` | Text windows, outline, object inventory and observed settings |
+| Write | `create_markdown`, `revise_blocks`, `compare` | New UTF-8 source, structural edits and block changes |
+| Review | `track_edit`, `patch_docx` | Tracked Word edits and comments |
+| Format | `plan_format`, `apply_format` | Changes guarded by document and profile revisions |
+| Inspect output | `audit_pdf`, `preview_page` | Measurements and PNG crops |
+| Deliver | `convert_document`, `release_manuscript` | New artifact or audited release folder |
+| Combine | `batch` | Ordered results with references to previous steps |
 
-## One review · 一次审阅
+For `read`, pass `next_cursor` back as `cursor` for Word and Markdown, or `next_page` as `cursor` for PDF. PDF pages start at one. Paragraph indices start at zero. For `compare`, use `baseline` with the same extension. IDs use native Word paragraph IDs where present, otherwise block content and occurrence. Edited content without a persistent ID appears as removal plus insertion. Compare embedded images and PDF geometry separately.
 
-Use the demo directory as the MCP root. Call **read_docx** with the document set to input.docx. For a larger file, supply a query, cursor and limit. Paragraph numbers start at zero and include table cells. Repeated phrases within a paragraph need a zero-based Unicode character offset. Use the revision returned for that same document.
+## Linked requests · 串联操作
 
-把演示目录作为根目录，读取 input.docx。段落编号从零开始，包含表格单元格。同段内多次出现的短语使用从零开始的字符偏移。以下两处修改都按原文定位。先预览，确认后保持其余参数不变，将 preview 设为 false。
+The [sample](../examples/agent.json) reads the first heading and passes its ID to the next read. A reference such as `{"$ref":"0.blocks.0.id"}` selects a value from a prior result, starting at step zero. A batch is sequential. It stops on the first failure. Completed files remain in place. Inspect `failed_step`, `results` and `error` before resuming. Nested batches are rejected before execution. A successful request can still have an audit status requiring attention.
 
-~~~json
-{
-  "document": "input.docx",
-  "revision": "<revision returned by read_docx>",
-  "output": "reviewed.docx",
-  "author": "Reviewer",
-  "preview": true,
-  "edits": [
-    {"paragraph": 0, "old": "Observation", "new": "Measurement"},
-    {"paragraph": 4, "old": "Batch 1.1", "new": "Check this label.", "action": "comment"}
-  ]
-}
-~~~
+客户端只需注册 `docxfoundry`。传入 `{}` 查看动作，传入 `{"action":"help","params":{"action":"read"}}` 获取参数。批量操作按顺序执行，出错时保留已完成的文件。通过 `failed_step` 定位失败步骤。文稿版本冲突时重新读取，输出重名时更换文件名。比较正文按段落标识和出现次序配对，没有稳定标识的段落改写会显示为删除和新增。
 
-All operations address one snapshot. Overlapping edits and protected paragraphs stop the batch. Replacement text adopts the first selected run's formatting. Deleted runs retain their formatting in native revisions. Paragraphs with prior revisions are read using the proposed text. Re-read after a save. PDF page numbers start at one.
+The result is available as structured content and JSON text. MCP page previews arrive as image blocks. The CLI returns base64. Common failures include `stale_revision`, `access_denied`, `invalid_params`, `output_exists` and `invalid_document`. For `patch_docx` and `revise_blocks` the default is preview. Set `preview` to `false` to save a new file. `track_edit` writes a copy immediately.
 
-跨片段替换沿用选区首个文字片段的样式，原始修订可在 Word 中逐条接受或拒绝。含域、公式、超链接或已有修订的段落受到保护。排版时保留计划返回的文稿和规范两个版本号。任一变化都需重新预览。PDF 使用从 1 开始的物理页号。
+## Trust and privacy · 资料范围
 
-## Trust boundary · 使用范围
+Only relative document paths inside the workspace are accepted. The default conversions use in-process PDF text, page images and attachment recovery. To allow an external route, repeat `--allow-conversion MODE` when generating settings or running `call`. External applications can read linked resources with the user's permissions. Use trusted documents and a dedicated workspace. Client settings determine where document content and page images go.
 
-Text and page images sent to an MCP client may leave the machine according to that client's settings. No external conversion engine runs in the default server. It offers text extraction and page images. To enable a trusted engine, append a pair such as **--allow-conversion latex** for each mode. Run **doctor** to check installations separately. The workspace path check applies to file arguments. External programs have the permissions of your account and can read linked resources. Keep external conversion off for untrusted files.
-
-MCP 默认只启用文字提取与整页图像两种转换。可信工作区可按需追加 **--allow-conversion layout** 或 **--allow-conversion word**。外部转换器使用当前用户权限。不要将工作目录限制视为进程沙箱。检查发送给客户端的页面与文字是否适合共享。
+默认只开放本地提取、整页图像和内嵌源稿恢复。外部程序可能读取引用资源。仅为可信资料开启需要的转换模式。客户端可能将正文和预览图发往模型服务。
 
 ## What changed between exports? · 两次导出的差异
 
@@ -86,7 +69,7 @@ For `patch_docx`, each item in `items` gives the source paragraph, table members
 
 ## Read, edit and publish
 
-1. Read `examples/aliasing.md` using `read_markdown` with `kind="heading"`. Reuse a returned `id` as `section`. A section includes nested headings up to the next peer or parent. DOCX cell coordinates are one-based physical table, row and cell indices. Merged cells can span visual columns.
+1. Read `examples/aliasing.md` using `read` with `kind="heading"`. Reuse a returned `id` as `section`. A section includes nested headings up to the next peer or parent. DOCX cell coordinates are one-based physical table, row and cell indices. Merged cells can span visual columns.
 2. Pass `revision`, a new output path and `operations` to `revise_blocks`. A target is an ID from the current revision. IDs use Word paragraph IDs where available and content plus occurrence otherwise. Re-read after writing. Each operation in a batch addresses distinct blocks.
 3. Both formats accept `replace`, `delete`, `insert_before`, `insert_after` and `move_after`. For moves, `value` is the destination ID. A heading edit affects the heading block alone. Word also supports `style`, `split` (offset as a string) and `merge_next` (optional joining text). Use `patch_docx` for tracked inline edits. Structural edits produce a separate copy without tracked changes.
 4. For trusted workspaces, enable `--allow-conversion word` or `--allow-conversion office`, and `--allow-conversion compose` for Markdown. Pass the chosen renderer to `release_manuscript`. Read `audit.status` before sharing any output.

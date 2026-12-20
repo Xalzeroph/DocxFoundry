@@ -59,3 +59,11 @@ An output marked `pass` refers to the enabled rendered checks. A successful `app
 `check_bounds` defaults to true. PDFium reports axis-aligned object envelopes for text, vector paths, images and forms. The audit checks objects intersecting the body, skips full-page backgrounds within tolerance and records the largest overrun on each edge in millimetres. A stroke envelope can be larger than its visible ink. Clipping paths, rotated text, page decorations and objects entirely in a header or footer need visual review.
 
 The comparison matches unique normalized body lines, weighted by length. Both pages must choose each other and share more than half their distinct line content in both directions. Unpaired pages include ambiguous matches. `added_pages` and `removed_pages` list unmatched current and earlier numbers respectively. Each version applies parity and section rules using its own physical numbers. Review `moved` for changes to page location.
+
+## Table fit and publishing
+
+`fit_tables: true` sets the preferred width of top-level inline tables to 100% and centers them. Earlier Word compatibility modes place table padding outside the preferred area. If needed, the preview lists a document-wide change to compatibility mode 15. Inspect the new pagination before delivery. The default is `false`. This option leaves floating and nested tables alone.
+
+`release --renderer office` translates generated running heads into separate odd and even stories in a temporary print file. A fixed left gutter is added to the left margin of that file. The delivered Word document keeps its nested fields and original binding semantics. Direct `convert --mode office` uses the input as provided. Use `release` when applying a running-head policy.
+
+`fit_tables: true` 会将正文顶层嵌入式表格居中，首选宽度设为整栏。旧文档还会在预览中列出兼容模式变更。应用后需复核分页。使用 LibreOffice 按规范发布时，临时打印稿使用独立奇偶页页眉，并将固定左装订线并入左页边距。交付的 Word 文档保留条件域和装订线。

@@ -1,4 +1,4 @@
-# Source review for DocxFoundry 0.4
+# Source review for DocxFoundry 0.5
 
 [Feature scope](scope.md) · [Agent protocol](agents.md) · [Sample inputs](../examples)
 
@@ -27,3 +27,11 @@ Inserting a new introduction moves the draft’s offset from page 2 to page 3. T
 - [Pandoc Word writer](https://github.com/jgm/pandoc/blob/main/src/Text/Pandoc/Writers/Docx/OpenXML.hs) handles the conversion of supported math to OMML. The Word export keeps those objects and adjusts flow properties on generated paragraphs and tables.
 - [pdf2docx page model](https://github.com/ArtifexSoftware/pdf2docx/blob/master/pdf2docx/page/Page.py) represents page geometry and sections. Layout reconstruction remains a separate conversion from checking the final PDF against a profile.
 - [Docling PDF pipeline](https://github.com/docling-project/docling/blob/main/docling/pipeline/standard_pdf_pipeline.py) separates page processing stages. Studio requests page renders near the viewport and releases discarded images. PDFium calls remain serialized within a process.
+
+## Client design
+
+| Source file | Detail reviewed | Implementation |
+|---|---|---|
+| [MarkItDown MCP](https://github.com/microsoft/markitdown/blob/main/packages/markitdown-mcp/src/markitdown_mcp/__main__.py) | A single conversion function is easy to discover. | [The transport](../src/docxfoundry/agent.py) advertises a single name. The caller can request the schema for just one operation. Inputs are local workspace files. |
+| [GitHub MCP Server](https://github.com/github/github-mcp-server/blob/main/pkg/github/tools.go) | Default tool selection and inventory metadata. | [Route metadata](../src/docxfoundry/routes.py) records dependencies once. The selected workspace exposes only approved conversion routes. |
+| [VS Code quick input](https://github.com/microsoft/vscode/blob/main/src/vs/platform/quickinput/browser/quickInputController.ts) | Keyboard focus, acceptance and active-descendant updates. | [The palette](../studio/palette.tsx) keeps keyboard focus in the input, identifies the active option for assistive technology and avoids handling Enter during IME composition. |

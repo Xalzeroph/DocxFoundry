@@ -7,9 +7,10 @@ from typing import Literal
 from docx.text.paragraph import Paragraph
 from pydantic import BaseModel, ConfigDict
 
-from .document import load_doc, revision, xml
-from .engine import output
+from .artifacts import RevisionConflict, output
+from .document import revision
 from .manuscript import Index
+from .wordml import load_doc, xml
 
 
 class Change(BaseModel):
@@ -99,29 +100,35 @@ def _word(doc, changes):
             tail.getparent().remove(tail)
         else:
             plain(p)
-            if len(p.runs) > 1:
-                raise ValueError("Use patch for text spanning several styled runs")
-            run = p.runs[0] if p.runs else p.add_run()
+            runs = p.runs
             if op.action == "replace":
-                run.text = op.value
-            else:
-                pos = int(op.value)
-                if not 0 < pos < len(run.text):
-                    raise ValueError("Split offset must be inside the paragraph")
-                new = xml("p")
-                if node.pPr is not None:
-                    new.append(deepcopy(node.pPr))
-                new.append(deepcopy(run._r))
-                node.addnext(new)
-                Paragraph(new, doc).runs[0].text = run.text[pos:]
-                run.text = run.text[:pos]
+                if len(runs) > 1:
+                    raise ValueError("Use patch for text spanning several styled runs")
+                (runs[0] if runs else p.add_run()).text = op.value
+                continue
+            pos = int(op.value)
+            if not 0 < pos < len(row["text"]):
+                raise ValueError("Split offset must be inside the paragraph")
+            new = xml("p")
+            if node.pPr is not None:
+                new.append(deepcopy(node.pPr))
+            node.addnext(new)
+            for run in runs:
+                value = run.text
+                if pos <= 0:
+                    new.append(run._r)
+                elif pos < len(value):
+                    new.append(deepcopy(run._r))
+                    Paragraph(new, doc).runs[0].text = value[pos:]
+                    run.text = value[:pos]
+                pos -= len(value)
 
 
 def restructure(
     path: Path, dest: Path, operations: list[Change], expected: str, *, preview: bool = True
 ):
     if not operations or not expected or revision(path) != expected:
-        raise ValueError("Read the source and submit changes with its current revision")
+        raise RevisionConflict("Read the source and submit changes with its current revision")
     suffix = path.suffix.lower()
     doc = None if suffix == ".md" else load_doc(path)
     index = Index.build(path, doc)
@@ -158,7 +165,7 @@ def restructure(
     else:
         data = _markdown(path.read_bytes(), changes)
     if revision(path) != expected:
-        raise ValueError("Source changed during editing")
+        raise RevisionConflict("Source changed during editing")
     if not preview:
         with output(dest, suffix) as tmp:
             if doc is not None:
@@ -166,6 +173,6 @@ def restructure(
             else:
                 tmp.write_bytes(data)
             if revision(path) != expected:
-                raise ValueError("Source changed before publication")
+                raise RevisionConflict("Source changed before publication")
         result.update(document=str(dest), revision=revision(dest))
     return result

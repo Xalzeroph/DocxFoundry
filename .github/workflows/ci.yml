@@ -33,6 +33,26 @@ jobs:
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync ty check src
       - run: uv run --no-sync docxfoundry doctor
+      - run: uv run --no-sync docxfoundry mcp-config --root examples
+      - run: uv run --no-sync docxfoundry compare examples/aliasing.md --baseline examples/sampling.md
+      - name: Discover the single MCP tool and run a linked read
+        shell: bash
+        run: |
+          uv run --no-sync python - <<'PY'
+          import asyncio, json, subprocess, sys
+          from mcp import ClientSession, StdioServerParameters
+          from mcp.client.stdio import stdio_client
+          async def check():
+              config = json.loads(subprocess.check_output([sys.executable,"-m","docxfoundry","mcp-config","--root","examples"]))
+              server = StdioServerParameters(**config["mcpServers"]["docxfoundry"])
+              async with stdio_client(server) as streams, ClientSession(*streams) as client:
+                  await client.initialize()
+                  assert [tool.name for tool in (await client.list_tools()).tools] == ["docxfoundry"]
+                  with open("examples/agent.json",encoding="utf-8") as request:
+                      data = await client.call_tool("docxfoundry",json.load(request))
+                  assert not data.isError and data.structuredContent["results"][1]["blocks"]
+          asyncio.run(check())
+          PY
       - run: uv run --no-sync docxfoundry read examples/aliasing.md --kind heading
       - run: uv run --no-sync docxfoundry demo scratch
       - run: uv run --no-sync docxfoundry apply scratch/input.docx -p scratch/policy.yaml -o scratch/ready.docx
@@ -58,3 +78,11 @@ jobs:
         shell: bash
         run: |
           uv run --no-sync python -c 'from glob import glob;from zipfile import ZipFile; z=ZipFile(glob("dist/*.whl")[0]);assert all(z.getinfo("docxfoundry/assets/studio/"+name).file_size for name in ("index.html","studio.js","studio.css","THIRD_PARTY.txt"))'
+
+      - name: Publish the built wheel as a workflow artifact
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: docxfoundry-studio
+          path: dist/*.whl
+          if-no-files-found: error

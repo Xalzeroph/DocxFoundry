@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pypdfium2 as pdfium
 
-from .document import load_doc
 from .pages import PDF_LOCK
+from .wordml import load_doc
 
 
 def _name(suffix):

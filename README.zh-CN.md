@@ -22,6 +22,13 @@
 
 [![Studio 中文界面，含章节、Markdown、公式与导出设置](docs/studio-zh.jpg)](docs/studio.md)
 
+**免前端编译安装**　从[构建记录](https://github.com/Xalzeroph/DocxFoundry/actions/workflows/ci.yml)的成功任务下载 `docxfoundry-studio`，解压后在该目录运行以下命令。需要 [uv](https://docs.astral.sh/uv/)，不需要 Node.js。
+
+~~~sh
+uv tool install --python 3.12 "./docxfoundry-0.5.0-py3-none-any.whl[agent,desktop]"
+docxfoundry studio
+~~~
+
 使用源码时先安装 [uv](https://docs.astral.sh/uv/) 和 Node.js。在 Windows 上双击 [start.cmd](start.cmd) 打开 Tauri 原生窗口。浏览器版在仓库目录运行以下命令。
 
 ~~~sh
@@ -104,7 +111,16 @@ uv run docxfoundry read scratch/example/input.docx --query "Batch 1.1"
 uv run docxfoundry patch scratch/example/input.docx --edits examples/review.json --author Reviewer --expect REVISION -o scratch/reviewed.docx --preview
 ~~~
 
-[15 个 MCP 工具](docs/agents.md)支持按词检索、游标翻页、指定字符位置、批量修订和单页图片预览。外部转换程序需要按模式显式开启。工作目录以外的路径会被拒绝。
+## 一个 MCP 工具，按需查看参数
+
+客户端只注册 [`docxfoundry`](docs/agents.md)。用 `{}` 查看动作，按名称获取参数。下面第一条命令读取首个标题，再用标题标识读取这一节。第二条生成客户端配置，追加 `--format codex` 或 `--format vscode` 可以切换格式。
+
+~~~sh
+uv run --locked docxfoundry call --root examples examples/agent.json
+uv run --locked --extra agent docxfoundry mcp-config --root examples
+~~~
+
+将 `examples` 换成专用资料目录。新建文件、对比改稿、套用规范和发布可串联执行。外部转换需要单独开启。失败时返回出错步骤，已经生成的文件仍然保留。
 
 ## <img src="docs/art/book.svg" width="22" alt=""> Python 接口与开发
 

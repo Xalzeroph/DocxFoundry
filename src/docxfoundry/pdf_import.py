@@ -12,7 +12,7 @@ from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 
 from .geometry import POINT
-from .pages import PDF_LOCK
+from .pages import PDF_LOCK, raster
 from .tools import require
 
 
@@ -62,7 +62,7 @@ def _png(page, dpi, box_mm=None):
         if not 0 <= x < r or not 0 <= y < b or x >= width * POINT or y >= height * POINT:
             raise ValueError("Choose a nonempty page rectangle in millimetres")
         crop = (x / POINT, max(0, height - b / POINT), max(0, width - r / POINT), y / POINT)
-    bitmap = page.render(scale=dpi / 72, crop=crop)
+    bitmap = raster(page, dpi / 72, crop)
     try:
         image = BytesIO()
         bitmap.to_pil().save(image, format="PNG")

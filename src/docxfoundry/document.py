@@ -5,15 +5,15 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from zipfile import ZipFile
 
-from docx import Document
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 from docx.text.paragraph import Paragraph
 
+from .headers import header_matches, prepare_headers, running_head
 from .profile import Layout, Profile, Typography
+from .tables import fit_inline_tables
+from .wordml import enabled, load_doc, xml
 
 
 def revision(path: Path) -> str:
@@ -22,22 +22,6 @@ def revision(path: Path) -> str:
         for block in iter(lambda: stream.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def load_doc(path: Path):
-    if path.suffix.lower() != ".docx":
-        raise ValueError("Use DOCX input")
-    with ZipFile(path) as z:
-        if any(
-            x.lower().endswith("vbaproject.bin") or x.startswith("_xmlsignatures/") for x in z.namelist()
-        ):
-            raise ValueError("Signed and macro-enabled packages require manual editing")
-    return Document(str(path))
-
-
-def enabled(node, tag):
-    x = node.find(qn(tag))
-    return x is not None and x.get(qn("w:val"), "1") not in ("false", "off", "0")
 
 
 def layout_of(doc, sec):
@@ -200,6 +184,8 @@ def plan(path: Path, policy: Profile) -> dict:
             change(f"section:{i}", key, actual.get(key), new)
     if any(i > len(doc.sections) for i in policy.section_mm):
         raise ValueError("Profile refers to a section absent from the document")
+    if policy.fit_tables:
+        changes.extend(fit_inline_tables(doc, apply=False))
     if policy.headers:
         if policy.headers.from_section > len(doc.sections):
             raise ValueError("Running head starts beyond the final section")
@@ -222,122 +208,13 @@ def plan(path: Path, policy: Profile) -> dict:
     )
 
 
-def xml(tag, **attrs):
-    node = OxmlElement("w:" + tag)
-    for name, val in attrs.items():
-        node.set(qn("w:" + name), str(val))
-    return node
-
-
-def header_matches(sec, head):
-    if sec.header.is_linked_to_previous:
-        return False
-    node = sec.header._element
-    code = "".join(x.text or "" for x in node.xpath(".//w:instrText"))
-    sizes = node.xpath(".//w:sz/@w:val")
-    return (
-        "MOD(" in code
-        and f'= 1 "{head.odd}" "{head.even}"' in code
-        and str(round(head.size_pt * 2)) in sizes
-        and head.east_asia in node.xpath(".//w:rFonts/@w:eastAsia")
-        and head.font in node.xpath(".//w:rFonts/@w:ascii")
-        and bool(node.xpath(".//w:pBdr/w:bottom"))
-    )
-
-
-def running_head(sec, head):
-    if header_matches(sec, head):
-        return
-    sec.header.is_linked_to_previous = False
-    node = sec.header._element
-    if (
-        node.xpath(".//w:drawing | .//w:tbl | .//w:pict | .//w:sdt | .//w:object | .//w:hyperlink")
-        or len(node) != 1
-    ):
-        raise ValueError(
-            "Complex header would be overwritten. Remove headers from the policy to keep it."
-        )
-    p = sec.header.paragraphs[0]
-    p.clear()
-    pr = p._p.get_or_add_pPr()
-    for tag in ("pBdr", "jc", "spacing", "ind"):
-        for child in pr.findall(qn("w:" + tag)):
-            pr.remove(child)
-    border = xml("pBdr")
-    border.append(xml("bottom", val="single", sz=5, space=3, color="000000"))
-    pr.insert_element_before(border, "w:shd", "w:tabs", "w:snapToGrid", "w:spacing", "w:jc")
-    p.paragraph_format.line_spacing = 1.0
-    p.paragraph_format.space_after = p.paragraph_format.space_before = Pt(0)
-    p.alignment = 1
-
-    def frag(kind, val):
-        r = p.add_run()
-        r.font.size = Pt(head.size_pt)
-        r.font.name = head.font
-        r._r.get_or_add_rPr().rFonts.set(qn("w:eastAsia"), head.east_asia)
-        if kind == "fldChar":
-            x = xml(kind, fldCharType=val)
-        else:
-            x = xml(kind)
-            x.set(qn("xml:space"), "preserve")
-            x.text = val
-        r._r.append(x)
-
-    def begin(val):
-        frag("fldChar", "begin")
-        frag("instrText", val)
-
-    def end(val):
-        frag("fldChar", "separate")
-        frag("t", val)
-        frag("fldChar", "end")
-
-    begin(" IF ")
-    begin(" = MOD(")
-    begin(" PAGE ")
-    end("1")
-    frag("instrText", ",2) ")
-    end("1")
-    frag("instrText", f' = 1 "{head.odd}" "{head.even}" ')
-    end(head.odd)
-
-
 def apply_layout(doc, pol: Profile):
     settings = doc.settings.element
     if enabled(settings, "w:gutterAtTop") or any(
         enabled(s._sectPr, "w:rtlGutter") for s in doc.sections
     ):
         raise ValueError("Top and RTL binding need manual review")
-    if pol.headers:
-        if doc.settings.odd_and_even_pages_header_footer:
-            for i, sec in enumerate(doc.sections, 1):
-                pairs = [(sec.footer, sec.even_page_footer)]
-                if i < pol.headers.from_section:
-                    pairs.append((sec.header, sec.even_page_header))
-                for odd, even in pairs:
-                    if odd.is_linked_to_previous and even.is_linked_to_previous:
-                        continue
-                    if odd._element.xpath(".//w:drawing | .//w:pict | .//w:tbl") or even._element.xpath(
-                        ".//w:drawing | .//w:pict | .//w:tbl"
-                    ):
-                        raise ValueError("Distinct illustrated odd/even stories need manual review")
-
-                    def signature(part):
-                        return tuple(
-                            (e.tag, e.text)
-                            for e in part._element.xpath(".//w:t | .//w:instrText")
-                            if not (e.text or "").isdigit()
-                        )
-
-                    if signature(odd) != signature(even):
-                        raise ValueError("Separate odd and even stories would be lost")
-        doc.settings.odd_and_even_pages_header_footer = False
-    elif (
-        doc.settings.odd_and_even_pages_header_footer
-        and pol.page_mm.binding == "left"
-        and any(pol.layout(i).gutter for i in range(1, len(doc.sections) + 1))
-    ):
-        raise ValueError("Fixed gutter with separate headers requires an explicit headers policy")
+    prepare_headers(doc, pol)
     mirror = settings.find(qn("w:mirrorMargins"))
     if pol.page_mm.binding == "mirror":
         if mirror is None:
@@ -364,6 +241,8 @@ def apply_layout(doc, pol: Profile):
             if sec.different_first_page_header_footer:
                 raise ValueError("Section has a distinct first page header; review before replacing")
             running_head(sec, pol.headers)
+    if pol.fit_tables:
+        fit_inline_tables(doc, apply=True)
     for name, style in pol.styles.items():
         st = doc.styles[name]
         if style.size_pt is not None:

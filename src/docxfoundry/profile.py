@@ -8,6 +8,8 @@ from typing import Annotated, Literal, Self
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .artifacts import write
+
 MM = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 PositiveInt = Annotated[int, Field(ge=1)]
 
@@ -74,6 +76,7 @@ class Profile(Model):
     folio: str | None = None
     tolerance_mm: MM = 0.5
     check_bounds: bool = True
+    fit_tables: bool = False
     evidence: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -107,9 +110,3 @@ class Profile(Model):
             if path.suffix.lower() == ".json"
             else yaml.safe_dump(obj, allow_unicode=True, sort_keys=False),
         )
-
-
-def write(path: Path, content: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf8") as f:
-        f.write(content + "\n")

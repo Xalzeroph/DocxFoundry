@@ -22,6 +22,13 @@ Open a manuscript in Studio, edit equations beside the live preview and jump to 
 
 [![Studio with a Markdown editor, live equations, a table and export controls](docs/studio-en.jpg)](docs/studio.md)
 
+**Install the prebuilt wheel** · Download `docxfoundry-studio` from a successful [build](https://github.com/Xalzeroph/DocxFoundry/actions/workflows/ci.yml). Extract the archive and run the following commands in that folder with [uv](https://docs.astral.sh/uv/). The wheel includes the frontend.
+
+~~~sh
+uv tool install --python 3.12 "./docxfoundry-0.5.0-py3-none-any.whl[agent,desktop]"
+docxfoundry studio
+~~~
+
 From a checkout, install [uv](https://docs.astral.sh/uv/) and Node.js. On Windows, double-click [start.cmd](start.cmd) for the native Tauri window. For the browser workspace run these commands.
 
 ~~~sh
@@ -96,7 +103,16 @@ uv run docxfoundry read scratch/example/input.docx --query "Batch 1.1"
 uv run docxfoundry patch scratch/example/input.docx --edits examples/review.json --author Reviewer --expect REVISION -o scratch/reviewed.docx --preview
 ~~~
 
-The preview lists each original character range, the surrounding paragraph index and whether it is inside a table. The [MCP guide](docs/agents.md) covers all 15 tools. A client can request a single page image, inspect only matching paragraphs, or receive audit exceptions. External conversion programs require explicit opt-in.
+## One MCP tool, on-demand schemas
+
+Connect [`docxfoundry`](docs/agents.md) and send `{}` for the action list. The first command reads a heading and uses its ID to fetch that section. The second prints a client configuration. Append `--format codex` or `--format vscode` for client-specific settings.
+
+~~~sh
+uv run --locked docxfoundry call --root examples examples/agent.json
+uv run --locked --extra agent docxfoundry mcp-config --root examples
+~~~
+
+Replace `examples` with a dedicated document folder. Chain creation, comparison, formatting and publishing with `batch`. External engines require explicit opt-in. On failure the result identifies the failed step and keeps completed outputs.
 
 ## <img src="docs/art/book.svg" width="22" alt=""> Integrate and contribute
 

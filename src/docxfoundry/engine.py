@@ -1,49 +1,27 @@
 """The Python interface, shared by the CLI, desktop and agent adapters."""
 
-import os
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from docx import Document
-from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
-from .document import apply_layout, content_signature, load_doc, plan, revision, xml
+from .artifacts import RevisionConflict, output
+from .document import apply_layout, content_signature, plan, revision
 from .profile import Profile
+from .tables import fit_inline_tables
 from .tools import pandoc, require
-
-
-@contextmanager
-def output(dest: Path, suffix: str):
-    if dest.suffix.lower() != suffix:
-        raise ValueError(f"Expected a {suffix} destination")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
-        raise FileExistsError(dest)
-    with TemporaryDirectory(dir=dest.parent) as tmp:
-        candidate = Path(tmp) / ("result" + suffix)
-        yield candidate
-        if not candidate.is_file() or not candidate.stat().st_size:
-            raise ValueError("Empty output")
-        # Exclusive publication of a complete file on the same volume.
-        try:
-            os.link(candidate, dest)
-        except FileExistsError:
-            raise
-        except OSError:
-            with dest.open("xb") as dst, candidate.open("rb") as src:
-                shutil.copyfileobj(src, dst)
+from .wordml import load_doc, xml
 
 
 def format_doc(path: Path, profile: Profile, dest: Path, expected: str | None = None):
     report = plan(path, profile)
     if expected and report["revision"] != expected:
-        raise ValueError("Source changed since review. Plan again.")
+        raise RevisionConflict("Source changed since review. Plan again.")
     with output(dest, ".docx") as temp:
         if report["changes"]:
             doc = load_doc(path)
@@ -55,7 +33,7 @@ def format_doc(path: Path, profile: Profile, dest: Path, expected: str | None = 
         else:
             shutil.copyfile(path, temp)
         if revision(path) != report["revision"]:
-            raise ValueError("Document changed during formatting")
+            raise RevisionConflict("Document changed during formatting")
     return report
 
 
@@ -75,21 +53,6 @@ def reference(profile: Profile, dest: Path, template: Path | None = None):
 
 def _flow(doc):
     """Keep generated headings and rows together. Leave supplied Word templates alone."""
-    # Word's legacy table model extends the edge by the outer cell padding.
-    settings = doc.settings.element
-    compat = settings.find(qn("w:compat"))
-    if compat is None:
-        compat = xml("compat")
-        settings.append(compat)
-    if not settings.xpath('./w:compat/w:compatSetting[@w:name="compatibilityMode"]'):
-        compat.append(
-            xml(
-                "compatSetting",
-                name="compatibilityMode",
-                uri="http://schemas.microsoft.com/office/word",
-                val=15,
-            )
-        )
     normal = doc.styles["Normal"]
     normal.paragraph_format.widow_control = True
     normal.paragraph_format.line_spacing = 1.18
@@ -105,13 +68,9 @@ def _flow(doc):
     for p in doc.paragraphs:
         if p._p.xpath("./m:oMathPara"):
             p.paragraph_format.keep_together = True
+    fit_inline_tables(doc, apply=True)
     for table in doc.tables:
-        table.alignment = WD_TABLE_ALIGNMENT.CENTER
         prop = table._tbl.tblPr
-        width = prop.find(qn("w:tblW"))
-        if width is not None:
-            width.set(qn("w:type"), "pct")
-            width.set(qn("w:w"), "5000")
         if prop.find(qn("w:tblBorders")) is None:
             borders = xml("tblBorders")
             for edge in ("top", "bottom"):
@@ -144,14 +103,17 @@ def compile_source(source: Path, dest: Path, ref: Path | None = None):
             candidate = source.resolve().parent / "docxfoundry-output.docx"
             if candidate.exists():
                 raise FileExistsError(candidate)
-            subprocess.run(args, cwd=source.resolve().parent, check=True)
+            subprocess.run(args, cwd=source.resolve().parent, stdout=subprocess.DEVNULL, check=True)
             shutil.move(candidate, tmp)
         else:
             args = pandoc()
             if ref:
                 args += ["--reference-doc", str(ref.resolve())]
             subprocess.run(
-                [*args, str(source.resolve()), "-o", str(tmp)], cwd=source.resolve().parent, check=True
+                [*args, str(source.resolve()), "-o", str(tmp)],
+                cwd=source.resolve().parent,
+                stdout=subprocess.DEVNULL,
+                check=True,
             )
         doc = load_doc(tmp)
         if not ref and source.suffix.lower() in (".md", ".tex"):
@@ -202,6 +164,7 @@ def demo(folder: Path):
         page_mm=Layout(left=25, right=25, top=30, gutter=10),
         headers=head,
         anchor="first",
+        fit_tables=True,
         styles={"Normal": Typography(latin="Times New Roman", size_pt=12, line_pt=20)},
         evidence={"page_mm": "Printing guide, page 1: a fixed left binding strip on every sheet."},
     )

@@ -24,9 +24,10 @@ import {
   Search,
   ScanLine,
 } from "lucide-react";
-import { type FileTab, discard, download, openFile } from "./api";
+import { type FileTab, type Engines, call, discard, download, openFile } from "./api";
 import { sample, render } from "./markdown";
 import "./studio.css";
+import { Palette } from "./palette";
 import { Inspector } from "./inspector";
 
 type View = "source" | "split" | "preview";
@@ -52,8 +53,14 @@ function App() {
   const [zoom, scale] = useState(100),
     [busy, working] = useState(""),
     [error, fail] = useState("");
+  const [engines, env] = useState<Engines>();
+  useEffect(() => {
+    call<Engines>("engines", {})
+      .then(env)
+      .catch((e) => fail(e.message));
+  }, []);
   const [history, log] = useState<string[]>([]);
-  const [search, find] = useState<string | null>(null);
+  const [search, find] = useState(false);
   const [current, mark] = useState(0);
   useEffect(() => {
     const mq = matchMedia("(max-width:1080px)");
@@ -95,9 +102,8 @@ function App() {
   }, [active]);
   useEffect(() => {
     mark(0);
-    fail("");
     canvas.current?.scrollTo(0, 0);
-  }, [active, doc.key]);
+  }, [doc.id]);
   useEffect(() => {
     const before = (e: BeforeUnloadEvent) => {
       if (tabs.some((f) => f.modified)) {
@@ -109,7 +115,7 @@ function App() {
       if (e.ctrlKey || e.metaKey) {
         if (e.key === "k") {
           e.preventDefault();
-          find("");
+          find(true);
         }
         if (e.key === "o") {
           e.preventDefault();
@@ -121,7 +127,7 @@ function App() {
         }
       }
       if (e.key === "Escape") {
-        find(null);
+        find(false);
         over(false);
         if (innerWidth <= 1080) {
           rail(false);
@@ -176,9 +182,17 @@ function App() {
   }
   function open(files: File[]) {
     if (!files.length) return;
-    void run(t("Open", "打开") + " · " + files.map((f) => f.name).join(", "), async () =>
-      add(await Promise.all(files.map(openFile))),
-    );
+    void run(t("Open", "打开") + " · " + files.map((f) => f.name).join(", "), async () => {
+      const results = await Promise.allSettled(files.map(openFile));
+      const opened: FileTab[] = [],
+        errors: string[] = [];
+      results.forEach((r, i) => {
+        if (r.status === "fulfilled") opened.push(r.value);
+        else errors.push(files[i].name + " · " + r.reason.message);
+      });
+      if (opened.length) add(opened);
+      if (errors.length) throw Error(errors.join("\n"));
+    });
   }
   function jump(line: number) {
     mark(line);
@@ -193,22 +207,28 @@ function App() {
     }
     if (innerWidth <= 1080) rail(false);
   }
-  const actions =
-    search === null
-      ? []
-      : [
-          { label: t("Open a local file", "打开文件"), run: () => input.current?.click() },
-          {
-            label: t("Toggle export panel", "切换导出面板"),
-            run: () => {
-              panel(!right);
-              if (innerWidth <= 1080) rail(false);
-            },
+  const actions = !search
+    ? []
+    : [
+        { label: t("Open a local file", "打开文件"), run: () => input.current?.click() },
+        {
+          label: t("Toggle export panel", "切换导出面板"),
+          run: () => {
+            panel(!right);
+            if (innerWidth <= 1080) rail(false);
           },
-          { label: t("Toggle theme", "切换主题"), run: () => theme(!dark) },
-          ...headings.map((h) => ({ label: h.text, run: () => jump(h.line) })),
-          ...tabs.map((tab, i) => ({ label: tab.name, run: () => select(i) })),
-        ].filter((a) => a.label.toLowerCase().includes((search || "").toLowerCase()));
+        },
+        { label: t("Toggle theme", "切换主题"), run: () => theme(!dark) },
+        ...(doc.text !== undefined ? [{ label: t("Save source", "保存源文件"), run: save }] : []),
+        ...(markdown
+          ? (["source", "split", "preview"] as const).map((v, i) => ({
+              label: t(["Source", "Split view", "Preview"][i], ["源文件", "分栏", "预览"][i]),
+              run: () => setView(v),
+            }))
+          : []),
+        ...headings.map((h) => ({ label: h.text, run: () => jump(h.line) })),
+        ...tabs.map((tab, i) => ({ label: tab.name, run: () => select(i) })),
+      ];
   return (
     <div
       className={"app" + (dark ? " dark" : "")}
@@ -246,6 +266,7 @@ function App() {
           }}
         />
         <button
+          disabled={!!busy}
           title={t("New manuscript", "新建文稿")}
           onClick={() => {
             add([
@@ -264,7 +285,7 @@ function App() {
           <b>{t("New", "新建")}</b>
         </button>
         <div className="grow" />
-        <button className="find" title="Ctrl+K" onClick={() => find("")}>
+        <button className="find" title="Ctrl+K" onClick={() => find(true)}>
           <Search />
           Ctrl K
         </button>
@@ -456,6 +477,7 @@ function App() {
         </div>
         {tabs.map((file, i) => (
           <Inspector
+            engines={engines}
             key={file.id}
             visible={right && i === active}
             busy={busy}
@@ -467,39 +489,7 @@ function App() {
           />
         ))}
       </main>
-      {search !== null && (
-        <section role="dialog" className="palette">
-          <input
-            autoFocus
-            placeholder={t("Find a section, file or action", "搜索章节、文件或操作")}
-            value={search}
-            onChange={(e) => find(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && actions.length) {
-                actions[0].run();
-                find(null);
-              }
-            }}
-          />
-          <div>
-            {actions.map((a, i) => (
-              <button
-                key={i}
-                onClick={() => {
-                  a.run();
-                  find(null);
-                }}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
-          <button onClick={() => find(null)}>
-            <X />
-            Esc
-          </button>
-        </section>
-      )}
+      {search && <Palette actions={actions} close={() => find(false)} t={t} />}
       {error && (
         <div role="alert">
           {error}

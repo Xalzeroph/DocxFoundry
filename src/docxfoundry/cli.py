@@ -7,6 +7,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 import click
+from pypdfium2 import PdfiumError
 from yaml import YAMLError
 
 from . import (
@@ -25,13 +26,11 @@ from . import (
     inspect,
     patch,
     plan,
-    read_blocks,
-    read_pdf,
     reference,
     render_page,
     restructure,
 )
-from .conversion import ROUTES
+from .routes import ROUTES
 
 source = click.Path(exists=True, dir_okay=False, path_type=Path)
 target = click.Path(path_type=Path)
@@ -66,6 +65,11 @@ def doctor_cmd():
             com_bridge=bool(find_spec("win32com")),
             mcp=bool(find_spec("mcp")),
             desktop=bool(find_spec("tkinter")),
+            native=bool(find_spec("pytauri_wheel")),
+            studio=all(
+                (Path(__file__).parent / "assets" / "studio" / item).is_file()
+                for item in ("studio.js", "studio.css", "index.html")
+            ),
         )
     )
 
@@ -96,12 +100,21 @@ def inspect_cmd(document):
 @click.option("--kind", help="Filter by block kind such as heading, cell, table, equation or fence.")
 def read_cmd(document, query, cursor, limit, section, kind):
     """Read Word or Markdown blocks, or a window of PDF pages."""
-    if document.suffix.lower() == ".pdf":
-        if section or kind:
-            raise click.UsageError("Section and kind filters require Markdown or Word")
-        emit(read_pdf(document, 1 if cursor is None else cursor, limit or 1, query))
-    else:
-        emit(read_blocks(document, query, cursor or 0, limit or 20, section=section, kind=kind))
+    from .manuscript import Session
+
+    emit(Session().read(document, query=query, cursor=cursor, limit=limit, section=section, kind=kind))
+
+
+@cli.command("compare")
+@click.argument("document", type=source)
+@click.option("--baseline", type=source, required=True)
+@click.option("--cursor", type=click.IntRange(min=0), default=0)
+@click.option("--limit", type=click.IntRange(min=1), default=20)
+def compare_cmd(document, baseline, cursor, limit):
+    """Compare text, paragraph styles and block order between two manuscript versions."""
+    from .manuscript import changes
+
+    emit(changes(document, baseline, cursor, limit))
 
 
 @cli.command("revise")
@@ -138,7 +151,7 @@ def revise_cmd(document, operations, expect, write, out):
 @click.option("--box-mm", nargs=4, type=float, help="Crop to left, top, right, bottom in millimetres.")
 def render_cmd(document, page, dpi, out, box_mm):
     """Render a physical PDF page to PNG."""
-    from .engine import output
+    from .artifacts import output
 
     with output(out, ".png") as tmp:
         tmp.write_bytes(render_page(document, page, dpi, box_mm))
@@ -358,14 +371,63 @@ def desktop_cmd(lang):
     launch(lang)
 
 
-@cli.command("mcp")
-@click.option("--root", type=click.Path(file_okay=False, exists=True, path_type=Path), required=True)
+def workspace_flags(fn):
+    fn = click.option(
+        "--root", type=click.Path(file_okay=False, exists=True, path_type=Path), required=True
+    )(fn)
+    return click.option(
+        "--allow-conversion",
+        multiple=True,
+        type=click.Choice(list(ROUTES)),
+        help="Enable a trusted external route. Repeat for multiple routes.",
+    )(fn)
+
+
+@cli.command("call")
+@workspace_flags
+@click.argument("request", type=click.File("r", encoding="utf-8-sig"), default="-")
+def call_cmd(root, allow_conversion, request):
+    """Run the MCP request JSON from a file or stdin without a server."""
+    from .operations import workspace
+
+    try:
+        payload = json.load(request)
+    except (json.JSONDecodeError, UnicodeError) as exc:
+        emit(dict(error=dict(code="invalid_json", message=str(exc))))
+        raise click.exceptions.Exit(1) from exc
+    result = workspace(root, allow_conversion).execute(payload)
+    emit(result)
+    if "error" in result:
+        raise click.exceptions.Exit(1)
+
+
+@cli.command("mcp-config")
+@workspace_flags
 @click.option(
-    "--allow-conversion",
-    multiple=True,
-    type=click.Choice(list(ROUTES)),
-    help="Opt into a trusted conversion engine. Repeat to enable multiple.",
+    "--format",
+    "format_",
+    type=click.Choice(["json", "vscode", "codex"]),
+    default="json",
+    show_default=True,
 )
+def config_cmd(root, allow_conversion, format_):
+    """Print a client configuration with an absolute interpreter and workspace."""
+    from .agent import configuration
+
+    config = configuration(root, allow_conversion)
+    server = config["mcpServers"]["docxfoundry"]
+    if format_ == "codex":
+        click.echo("[mcp_servers.docxfoundry]")
+        for k, v in server.items():
+            click.echo(f"{k} = {json.dumps(v, ensure_ascii=False)}")
+    elif format_ == "vscode":
+        emit({"servers": {"docxfoundry": {"type": "stdio", **server}}})
+    else:
+        emit(config)
+
+
+@cli.command("mcp")
+@workspace_flags
 def mcp_cmd(root, allow_conversion):
     """Run a workspace-scoped MCP server over stdio. Install the agent extra."""
     from .agent import serve
@@ -390,7 +452,8 @@ def main():
         YAMLError,
         SyntaxError,
         ImportError,
-        subprocess.CalledProcessError,
+        subprocess.SubprocessError,
+        PdfiumError,
     ) as exc:
         emit({"error": type(exc).__name__, "detail": str(exc)}, error=True)
         sys.exit(1)

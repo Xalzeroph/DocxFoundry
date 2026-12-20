@@ -5,7 +5,7 @@ import json
 from hashlib import sha256
 from pathlib import Path
 
-from .profile import write
+from .artifacts import write
 
 
 def save(report: dict, dest: Path):

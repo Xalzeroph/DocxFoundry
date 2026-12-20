@@ -10,10 +10,11 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 
 from . import Profile, audit, convert, extract, finalize, format_doc, inspect, plan
-from .conversion import ROUTES
+from .artifacts import RevisionConflict
 from .pages import summary
 from .policy_editor import configure
 from .review import save
+from .routes import ROUTES
 
 NAVY, INK, MUTED, GREEN, PAPER = "#102538", "#173449", "#52697b", "#007565", "#f1f5f8"
 
@@ -32,7 +33,7 @@ def execute(action, src, profile, baseline, dest, options, proposal):
         return plan(src, policy)
     if action == "apply":
         if proposal and proposal["profile_revision"] != policy.revision:
-            raise ValueError("Profile changed since preview. Preview changes again.")
+            raise RevisionConflict("Profile changed since preview. Preview changes again.")
         return format_doc(src, policy, dest, expected=proposal.get("revision"))
     pdf = finalize(src, dest.parent) if action == "publish" else src
     report = audit(pdf, policy, baseline=baseline, images=True)
@@ -291,25 +292,9 @@ class Workbench:
         if self.task != "convert":
             return
         t = self.t
-        labels = {
-            "word": "Microsoft Word",
-            "office": "LibreOffice",
-            "latex": "LaTeX",
-            "layout": t("Reconstruct layout", "还原版面与表格"),
-            "reflow": "Word PDF Reflow",
-            "text": t("Editable text", "可编辑文字"),
-            "facsimile": t("Page images", "原页图像"),
-            "ocr": "OCR",
-            "markdown": "Pandoc",
-            "compose": "Pandoc",
-            "article": "LaTeX",
-            "word-tex": "Pandoc",
-            "md-tex": "Pandoc",
-            "tex-word": "Pandoc",
-            "pdf-md": t("Extract text", "提取文字"),
-            "recover-md": t("Embedded source", "提取内嵌源稿"),
-            "recover-word": t("Embedded source", "提取内嵌源稿"),
-        }
+        from .routes import CATALOG
+
+        labels = {k: t(r.en, r.zh) for k, r in CATALOG.items()}
         ext = Path(self.source.get()).suffix.lower()
         self.modes = [
             k

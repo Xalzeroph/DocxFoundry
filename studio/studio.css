@@ -729,3 +729,56 @@ article .formula math {
     white-space: nowrap;
   }
 }
+
+.palette button[aria-selected="true"] {
+  background: var(--mint);
+  color: var(--green);
+}
+:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+[role="alert"] {
+  white-space: pre-wrap;
+}
+.check input[type="number"] {
+  min-width: 0;
+  width: 45%;
+  margin-left: auto;
+  background: var(--field);
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--ink);
+}
+.comparison {
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.comparison strong {
+  display: block;
+  margin-top: 12px;
+  color: var(--muted);
+}
+.comparison ins,
+.comparison del {
+  display: block;
+  padding: 6px 8px;
+  margin-top: 3px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+.comparison del {
+  background: #b7473820;
+  text-decoration-color: #b74738;
+}
+.comparison ins {
+  background: var(--mint);
+  text-decoration: none;
+  color: var(--green);
+}
+.pager {
+  display: flex;
+  justify-content: space-between;
+}
