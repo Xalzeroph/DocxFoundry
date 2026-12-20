@@ -35,13 +35,6 @@ jobs:
       - run: uv run --no-sync docxfoundry doctor
       - run: uv run --no-sync docxfoundry mcp-config --root examples
       - run: uv run --no-sync docxfoundry compare examples/aliasing.md --baseline examples/sampling.md
-      - name: Generate and fill a synthetic Word template
-        shell: bash
-        run: |
-          uv run --no-sync docxfoundry template sample -o scratch/template.docx
-          revision=$(uv run --no-sync docxfoundry template fields scratch/template.docx | uv run --no-sync python -c 'import json,sys;x=json.load(sys.stdin);assert len(x["controls"])==3;print(x["revision"])')
-          uv run --no-sync docxfoundry template merge scratch/template.docx --data examples/participants.csv --expect "$revision" -o scratch/participants --write
-          uv run --no-sync docxfoundry read scratch/participants/Example-A.docx --query "Avery Brooks" | uv run --no-sync python -c 'import json,sys;assert json.load(sys.stdin)["blocks"]'
       - name: Discover the single MCP tool and run a linked read
         shell: bash
         run: |
@@ -62,6 +55,13 @@ jobs:
           PY
       - run: uv run --no-sync docxfoundry read examples/aliasing.md --kind heading
       - run: uv run --no-sync docxfoundry demo scratch
+      - name: Generate and fill a synthetic Word template
+        shell: bash
+        run: |
+          uv run --no-sync docxfoundry template sample -o scratch/template.docx
+          revision=$(uv run --no-sync docxfoundry template fields scratch/template.docx | uv run --no-sync python -c 'import json,sys;x=json.load(sys.stdin);assert len(x["controls"])==3;print(x["revision"])')
+          uv run --no-sync docxfoundry template merge scratch/template.docx --data examples/participants.csv --expect "$revision" -o scratch/participants --write
+          uv run --no-sync docxfoundry read scratch/participants/Example-A.docx --query "Avery Brooks" | uv run --no-sync python -c 'import json,sys;assert json.load(sys.stdin)["blocks"]'
       - run: uv run --no-sync docxfoundry apply scratch/input.docx -p scratch/policy.yaml -o scratch/ready.docx
       - run: uv run --no-sync docxfoundry extract scratch/ready.docx -o scratch/extracted.json
       - run: uv run --no-sync docxfoundry reference -p scratch/extracted.json -o scratch/reference.docx
