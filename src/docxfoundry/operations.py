@@ -1,6 +1,7 @@
 """Workspace-scoped bindings to the document engine."""
 
 from pathlib import Path
+from typing import Literal
 
 from . import (
     Change,
@@ -46,22 +47,22 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
     def rules(name):
         return Profile.load(local(name, (".json", ".yaml", ".yml")))
 
-    @api.action
+    @api.action("Inspect")
     def inspect_docx(document: str) -> dict[str, object]:
         """Inspect headings, sections, editable object counts and the current revision."""
         return inspect(local(document))
 
-    @api.action
+    @api.action("Template")
     def extract_profile(document: str) -> dict[str, object]:
         """Return observed settings, without treating them as verified instructions."""
         return extract(local(document)).model_dump(mode="json", exclude_none=True)
 
-    @api.action
+    @api.action("Format")
     def plan_format(document: str, profile: str) -> dict[str, object]:
         """Preview layout changes. Keep revision and profile_revision for apply_format."""
         return plan(local(document), rules(profile))
 
-    @api.action
+    @api.action("Format")
     def apply_format(
         document: str, profile: str, output: str, revision: str, profile_revision: str
     ) -> dict[str, object]:
@@ -74,7 +75,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
         report.update(document=output, source_revision=revision, revision=file_revision(dest))
         return report
 
-    @api.action
+    @api.action("Review")
     def track_edit(
         document: str, output: str, revision: str, old: str, new: str, author: str
     ) -> dict[str, object]:
@@ -85,13 +86,13 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
         result["document"] = output
         return result
 
-    @api.action
+    @api.action("Proof")
     def audit_pdf(document: str, profile: str, baseline: str | None = None) -> dict[str, object]:
         """Return measured page exceptions without images or the full document."""
         earlier = local(baseline, (".pdf",)) if baseline else None
         return summary(audit(local(document, (".pdf",)), rules(profile), baseline=earlier))
 
-    @api.action
+    @api.action("Inspect")
     def read(
         document: str,
         query: str = "",
@@ -110,7 +111,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
             kind=kind,
         )
 
-    @api.action
+    @api.action("Author")
     def create_markdown(output: str, text: str) -> dict:
         """Create a UTF-8 Markdown manuscript. Returns its path and revision for the next action."""
         dest = local(output, (".md",))
@@ -118,13 +119,13 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
             tmp.write_bytes(text.encode())
         return dict(document=output, revision=file_revision(dest))
 
-    @api.action
+    @api.action("Review")
     def compare(document: str, baseline: str, cursor: int = 0, limit: int = 20) -> dict:
         """Compare two DOCX or two Markdown files by block id. Report inserted, removed, edited and moved blocks."""
         path = local(document, (".docx", ".md"))
         return changes(path, local(baseline, (path.suffix.lower(),)), cursor, limit)
 
-    @api.action
+    @api.action("Author")
     def revise_blocks(
         document: str, output: str, revision: str, operations: list[Change], preview: bool = True
     ) -> dict[str, object]:
@@ -137,7 +138,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
             result["document"] = output
         return result
 
-    @api.action
+    @api.action("Proof")
     def preview_page(
         document: str,
         page: int = 1,
@@ -151,7 +152,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
             box = (left, top, right, bottom)
         return render_page(local(document, (".pdf",)), page, dpi, box)
 
-    @api.action
+    @api.action("Review")
     def patch_docx(
         document: str, output: str, revision: str, edits: list[Edit], author: str, preview: bool = True
     ) -> dict[str, object]:
@@ -165,7 +166,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
 
     allowed = {k for k, route in CATALOG.items() if not route.requires} | set(allow_conversion)
 
-    @api.action
+    @api.action("Convert")
     def conversion_modes() -> dict:
         """Check authorized conversions and missing local dependencies."""
         available = capabilities()
@@ -175,7 +176,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
             if k in allowed
         }
 
-    @api.action
+    @api.action("Convert")
     def convert_document(
         document: str,
         output: str,
@@ -209,7 +210,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
         result.update(document=output, revision=file_revision(dest))
         return result
 
-    @api.action
+    @api.action("Publish")
     def release_manuscript(
         document: str,
         profile: str,
@@ -217,6 +218,7 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
         revision: str,
         renderer: str = "word",
         baseline: str | None = None,
+        screen: bool = False,
     ) -> dict[str, object]:
         """Format, render, audit and return a release receipt. Renderer must be enabled, plus compose for Markdown."""
         from .publication import publish_manuscript
@@ -233,8 +235,96 @@ def workspace(root: Path, allow_conversion: tuple[str, ...] = ()) -> Gateway:
             renderer=renderer,
             baseline=local(baseline, (".pdf",)) if baseline else None,
             expected=revision,
+            screen=screen,
         )
         result.update(folder=folder)
+        return result
+
+    @api.action("Template")
+    def create_template(output: str) -> dict:
+        """Create a synthetic starter Word template with tagged text controls."""
+        from .templates import sample
+
+        path = local(output)
+        sample(path)
+        return dict(document=output, revision=file_revision(path))
+
+    @api.action("Template")
+    def template_fields(document: str) -> dict:
+        """List tagged plain-text Word controls without returning their values."""
+        from .templates import inventory
+
+        return inventory(local(document))
+
+    @api.action("Template")
+    def fill_template(
+        document: str, output: str, values: dict[str, str], revision: str, preview: bool = True
+    ) -> dict:
+        """Fill every occurrence of each named Word control. Preview counts before writing."""
+        from .templates import fill
+
+        result = fill(local(document), local(output), values, revision, preview=preview)
+        if not preview:
+            result["document"] = output
+        return result
+
+    @api.action("Template")
+    def merge_template(
+        document: str,
+        folder: str,
+        records: dict[str, dict[str, str]] | str,
+        revision: str,
+        preview: bool = True,
+    ) -> dict:
+        """Make personalized copies using inline records or a workspace-relative JSON/CSV data file."""
+        from .templates import merge, read_records
+
+        if isinstance(records, str):
+            path = local(records, (".json", ".csv"))
+            records = read_records(path.read_text(encoding="utf-8-sig"), path.suffix.lower())
+
+        result = merge(local(document), local(folder, ("",)), records, revision, preview=preview)
+        if not preview:
+            result["folder"] = folder
+        return result
+
+    @api.action("Review")
+    def sharing_inventory(document: str) -> dict:
+        """Inventory metadata, hidden runs, links and review objects. Values are omitted."""
+        from .word_review import sharing_inventory as inspect_sharing
+
+        return inspect_sharing(local(document))
+
+    @api.action("Review")
+    def compare_word(document: str, baseline: str, output: str, author: str) -> dict:
+        """Make a new tracked Word comparison document. Requires desktop Word."""
+        from .word_review import compare_word as blackline
+
+        if "word" not in allowed:
+            raise PermissionError("Enable the Word engine for native review")
+        result = blackline(local(document), local(baseline), local(output), author)
+        result["document"] = output
+        return result
+
+    @api.action("Review")
+    def resolve_word(
+        document: str,
+        output: str,
+        revision: str,
+        decision: Literal["accept", "reject", "keep"] = "keep",
+        remove_comments: bool = False,
+        preview: bool = True,
+    ) -> dict:
+        """Accept or reject revisions and optionally delete comments in a new Word copy."""
+        from .word_review import resolve_word as resolve
+
+        if not preview and "word" not in allowed:
+            raise PermissionError("Enable the Word engine for native review")
+        result = resolve(
+            local(document), local(output), revision, decision, remove_comments, preview=preview
+        )
+        if not preview:
+            result["document"] = output
         return result
 
     return api

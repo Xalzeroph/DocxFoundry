@@ -486,6 +486,7 @@ function App() {
             zh={zh}
             run={run}
             fail={fail}
+            jump={jump}
           />
         ))}
       </main>

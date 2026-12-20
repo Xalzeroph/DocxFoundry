@@ -3,6 +3,10 @@ import { type FileTab, type Engines, type Plan, call, download, post, withUpload
 import { FilePick } from "./widgets";
 import { Download, FileCheck2, Check, ArrowRight, Settings2, FileOutput, ScanLine } from "lucide-react";
 
+import { WordEditor } from "./word-editor";
+import { Sharing } from "./sharing";
+import { TemplatePanel } from "./template";
+import { Findings, type Audit } from "./findings";
 import { Comparison } from "./comparison";
 function routesForPublishing(engines?: Engines) {
   return ["word", "office"].filter((id) => engines?.routes[id]?.available);
@@ -17,9 +21,10 @@ export interface Props {
   zh: boolean;
   run: (label: string, action: () => Promise<void>) => Promise<void>;
   fail: (msg: string) => void;
+  jump: (page: number) => void;
 }
 
-export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Props) {
+export function Inspector({ engines, visible, busy, doc, t, zh, run, fail, jump }: Props) {
   const markdown = doc.ext === ".md",
     pdf = doc.ext === ".pdf",
     word = doc.ext === ".docx";
@@ -34,6 +39,20 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
     [binding, gutter] = useState(0),
     [anchor, detect] = useState("none");
   const [fit, setFit] = useState(false);
+  const [area, show] = useState(pdf ? "layout" : "convert");
+  const [screen, setScreen] = useState(false);
+  const [review, reviewed] = useState<Audit>();
+  const areas = [
+    ["convert", t("Convert", "转换")],
+    ...(pdf || word || markdown ? [["layout", t("Layout", "排版")]] : []),
+    ...(word
+      ? [
+          ["edit", t("Edit", "编辑")],
+          ["template", t("Template", "模板")],
+        ]
+      : []),
+    ...(word || markdown ? [["review", t("Compare", "对比")]] : []),
+  ];
   const [resolution, dpi] = useState(200),
     [section, start] = useState(1),
     [compiler, useCompiler] = useState(""),
@@ -47,14 +66,16 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
   const outputPdf = route?.[1].target === ".pdf",
     typeset = ["latex", "article"].includes(route?.[0]);
   const renderers = routesForPublishing(engines);
+  const native = !!engines?.routes.word.available;
   const renderer = renderers.includes(preferred) ? preferred : renderers[0];
   const compilers = ["xelatex", "tectonic"].filter((name) => engines?.tools[name]);
   const publishable = !!renderer && (!markdown || !!engines?.routes.compose.available);
   useEffect(() => {
     proposal(undefined);
+    reviewed(undefined);
     attach(false);
     contents(false);
-  }, [doc.key, profile, margin, binding, anchor, fit]);
+  }, [doc.key, profile, margin, binding, anchor, fit, baseline]);
   function perform(action: string, label: string) {
     void run(label + " · " + doc.name, async () => {
       await withUploads(async (send) => {
@@ -66,7 +87,9 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
               ? await send(profile.name.toLowerCase().endsWith(".json") ? ".json" : ".yaml", profile)
               : undefined,
           baseline:
-            baseline && ["audit", "publish"].includes(action) ? await send(".pdf", baseline) : undefined,
+            baseline && ["audit", "check", "publish"].includes(action)
+              ? await send(".pdf", baseline)
+              : undefined,
           rules: {
             name: doc.name,
             page_mm: { top: margin, left: margin, bottom: margin, right: margin, gutter: binding },
@@ -74,6 +97,7 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
             fit_tables: fit,
           },
           renderer,
+          screen,
           tex: typeset ? compiler || compilers[0] : undefined,
           dpi: resolution,
           from_section: route?.[0] === "latex" ? section : 1,
@@ -86,6 +110,10 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
         };
         if (action === "plan") {
           proposal(await call<Plan>(action, config));
+          return;
+        }
+        if (action === "check") {
+          reviewed(await call<Audit>("check", config));
           return;
         }
         const ext =
@@ -113,80 +141,96 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
   if (!visible) return null;
   return (
     <aside className="settings">
-      <h4>
-        <FileOutput />
-        {t("Export", "导出文稿")}
-      </h4>
-      <select aria-label="Format" value={route?.[0] || ""} onChange={(e) => choose(e.target.value)}>
-        {routes.map(([key, r]) => (
-          <option value={key} key={key}>
-            {r.target.slice(1).toUpperCase()} · {r.labels[+zh]}
-            {r.available ? "" : " · " + t("Unavailable", "缺少组件")}
-          </option>
-        ))}
-      </select>
-      {route && !route[1].available && (
-        <p role="status" className="warn">
-          {t("Missing on this device", "本机缺少")} · {route[1].missing.join(", ")}
-        </p>
+      {areas.length > 1 && (
+        <nav className="workbench-nav" aria-label={t("Document tasks", "文档操作")}>
+          {areas.map(([id, name]) => (
+            <button key={id} aria-pressed={id === area} onClick={() => show(id)}>
+              {name}
+            </button>
+          ))}
+        </nav>
       )}
-      {typeset && compilers.length > 0 && (
-        <select
-          aria-label="TeX engine"
-          value={compiler || compilers[0]}
-          onChange={(e) => useCompiler(e.target.value)}
-        >
-          {compilers.map((c) => (
-            <option key={c}>{c}</option>
+      <div hidden={area !== "convert"}>
+        <h4>
+          <FileOutput />
+          {t("Export", "导出文稿")}
+        </h4>
+        <select aria-label="Format" value={route?.[0] || ""} onChange={(e) => choose(e.target.value)}>
+          {routes.map(([key, r]) => (
+            <option value={key} key={key}>
+              {r.target.slice(1).toUpperCase()} · {r.labels[+zh]}
+              {r.available ? "" : " · " + t("Unavailable", "缺少组件")}
+            </option>
           ))}
         </select>
-      )}
-      {route?.[0] === "latex" && (
-        <label className="check">
-          {t("First section", "起始节")}
-          <input type="number" min={1} value={section} onChange={(e) => start(Number(e.target.value))} />
-        </label>
-      )}
-      {["ocr", "facsimile"].includes(route?.[0]) && (
-        <label className="check">
-          DPI
-          <input type="number" min={1} value={resolution} onChange={(e) => dpi(Number(e.target.value))} />
-        </label>
-      )}
-      {typeset && (
-        <label className="check">
-          <input type="checkbox" checked={toc} onChange={(e) => contents(e.target.checked)} />
-          {t("Table of contents", "生成目录")}
-        </label>
-      )}
-      {route?.[0] === "ocr" && (
-        <input aria-label="OCR languages" value={ocr} onChange={(e) => setOcr(e.target.value)} />
-      )}
-      {outputPdf && (
-        <label className="check">
-          <input type="checkbox" checked={embed} onChange={(e) => attach(e.target.checked)} />
-          {t("Attach entire source", "内嵌完整原稿")}
-        </label>
-      )}
-      {embed && outputPdf && (
-        <p className="warn">
-          {t(
-            "Anyone with this PDF can extract the full source, including revisions.",
-            "PDF 收件人可以提取原稿，包括修订记录。",
-          )}
-        </p>
-      )}
-      <button
-        className="primary"
-        disabled={!route?.[1].available || !!busy}
-        onClick={() => perform("convert", route[1].target)}
-      >
-        <Download />
-        {t("Export", "导出")} {route?.[1].target.slice(1).toUpperCase()}
-        <ArrowRight />
-      </button>
+        {route && !route[1].available && (
+          <p role="status" className="warn">
+            {t("Missing on this device", "本机缺少")} · {route[1].missing.join(", ")}
+          </p>
+        )}
+        {typeset && compilers.length > 0 && (
+          <select
+            aria-label="TeX engine"
+            value={compiler || compilers[0]}
+            onChange={(e) => useCompiler(e.target.value)}
+          >
+            {compilers.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        )}
+        {route?.[0] === "latex" && (
+          <label className="check">
+            {t("First section", "起始节")}
+            <input type="number" min={1} value={section} onChange={(e) => start(Number(e.target.value))} />
+          </label>
+        )}
+        {["ocr", "facsimile"].includes(route?.[0]) && (
+          <label className="check">
+            DPI
+            <input
+              type="number"
+              min={1}
+              value={resolution}
+              onChange={(e) => dpi(Number(e.target.value))}
+            />
+          </label>
+        )}
+        {typeset && (
+          <label className="check">
+            <input type="checkbox" checked={toc} onChange={(e) => contents(e.target.checked)} />
+            {t("Table of contents", "生成目录")}
+          </label>
+        )}
+        {route?.[0] === "ocr" && (
+          <input aria-label="OCR languages" value={ocr} onChange={(e) => setOcr(e.target.value)} />
+        )}
+        {outputPdf && (
+          <label className="check">
+            <input type="checkbox" checked={embed} onChange={(e) => attach(e.target.checked)} />
+            {t("Attach entire source", "内嵌完整原稿")}
+          </label>
+        )}
+        {embed && outputPdf && (
+          <p className="warn">
+            {t(
+              "Anyone with this PDF can extract the full source, including revisions.",
+              "PDF 收件人可以提取原稿，包括修订记录。",
+            )}
+          </p>
+        )}
+        <button
+          className="primary"
+          disabled={!route?.[1].available || !!busy}
+          onClick={() => perform("convert", route[1].target)}
+        >
+          <Download />
+          {t("Export", "导出")} {route?.[1].target.slice(1).toUpperCase()}
+          <ArrowRight />
+        </button>
+      </div>
       {(pdf || word || markdown) && (
-        <>
+        <div hidden={area !== "layout"}>
           <h4>
             <Settings2 />
             {t("Print profile", "排版规范")}
@@ -283,13 +327,30 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
               ))}
             </select>
           )}
+          {!pdf && (
+            <label className="check">
+              <input type="checkbox" checked={screen} onChange={(e) => setScreen(e.target.checked)} />
+              {t("Include screen PDF", "同时生成屏幕阅读版")}
+            </label>
+          )}
+          {pdf && (
+            <button
+              className="primary"
+              disabled={!!busy}
+              onClick={() => perform("check", t("Check layout", "检查版面"))}
+            >
+              <ScanLine />
+              {t("Check layout", "检查版面")}
+            </button>
+          )}
+          {pdf && review && <Findings report={review} t={t} jump={jump} />}
           <button
             className="secondary"
             disabled={!!busy || (!pdf && !publishable)}
             onClick={() => perform(pdf ? "audit" : "publish", pdf ? "HTML" : "ZIP")}
           >
             <FileCheck2 />
-            {pdf ? t("Review PDF", "复核 PDF") : t("Publish package", "生成交付包")}
+            {pdf ? t("Save offline review", "导出离线复核") : t("Publish package", "生成交付包")}
           </button>
           {!pdf && engines && (
             <p>
@@ -305,10 +366,24 @@ export function Inspector({ engines, visible, busy, doc, t, zh, run, fail }: Pro
                   ].join(", ")}
             </p>
           )}
-          {(markdown || word) && <Comparison doc={doc} busy={busy} run={run} t={t} />}
-        </>
+        </div>
       )}
-      <p>{t("Use external engines only with trusted documents.", "仅用外部引擎处理可信文稿。")}</p>
+      {word && (
+        <div hidden={area !== "edit"}>
+          <WordEditor doc={doc} t={t} busy={busy} run={run} />
+        </div>
+      )}
+      {word && (
+        <div hidden={area !== "template"}>
+          <TemplatePanel doc={doc} t={t} busy={busy} run={run} />
+        </div>
+      )}
+      {(word || markdown) && (
+        <div hidden={area !== "review"}>
+          <Comparison doc={doc} busy={busy} run={run} t={t} native={native} />
+          {word && <Sharing doc={doc} busy={busy} run={run} t={t} native={native} />}
+        </div>
+      )}
     </aside>
   );
 }

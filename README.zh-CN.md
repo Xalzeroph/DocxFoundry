@@ -25,7 +25,7 @@
 **免前端编译安装**　从[构建记录](https://github.com/Xalzeroph/DocxFoundry/actions/workflows/ci.yml)的成功任务下载 `docxfoundry-studio`，解压后在该目录运行以下命令。需要 [uv](https://docs.astral.sh/uv/)，不需要 Node.js。
 
 ~~~sh
-uv tool install --python 3.12 "./docxfoundry-0.5.0-py3-none-any.whl[agent,desktop]"
+uv tool install --python 3.12 "./docxfoundry-0.6.0-py3-none-any.whl[agent,desktop]"
 docxfoundry studio
 ~~~
 
@@ -37,7 +37,9 @@ npm run build --prefix studio
 uv run --locked docxfoundry studio
 ~~~
 
-[工作台使用方法](docs/studio.md) · [双语样稿](examples/sampling.md) · [转换引擎](docs/conversion.md)
+在 Windows 上解压构建产物后，双击其中的 `install.cmd` 可安装并打开 Studio。
+
+[文档工作流](docs/workflows.md) · [工作台使用方法](docs/studio.md) · [双语样稿](examples/sampling.md) · [转换引擎](docs/conversion.md)
 
 ## <img src="docs/art/page.svg" width="22" alt=""> 为什么两页看起来没有对齐
 

@@ -72,3 +72,32 @@ def publish(path: Path, pdf: Path, insert: Path | None, bookmark: str | None):
             doc.ExportAsFixedFormat(
                 str(pdf.resolve()), 17, False, 0, 0, 1, 1, 0, False, True, 1, True, True, False
             )
+
+
+def compare_documents(original: Path, revised: Path, dest: Path, author: str):
+    """Return Word's native legal blackline as an editable manuscript."""
+    with _word() as app, _open(app, original) as before, _open(app, revised) as after:
+        if before.Revisions.Count or after.Revisions.Count:
+            raise ValueError("Resolve tracked changes in both inputs before native comparison")
+        comparison = app.CompareDocuments(
+            before,
+            after,
+            Destination=2,
+            RevisedAuthor=author,
+        )
+        try:
+            comparison.SaveAs2(str(dest.resolve()), FileFormat=16, AddToRecentFiles=False)
+        finally:
+            comparison.Close(0)
+
+
+def finish_review(copy: Path, decision: str, remove_comments: bool):
+    """Resolve revisions and comments with desktop Word on a disposable copy."""
+    with _word() as app, _open(app, copy, readonly=False) as doc:
+        if decision == "accept":
+            doc.AcceptAllRevisions()
+        elif decision == "reject":
+            doc.RejectAllRevisions()
+        if remove_comments:
+            doc.DeleteAllComments()
+        doc.Save()

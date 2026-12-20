@@ -25,7 +25,7 @@ Open a manuscript in Studio, edit equations beside the live preview and jump to 
 **Install the prebuilt wheel** · Download `docxfoundry-studio` from a successful [build](https://github.com/Xalzeroph/DocxFoundry/actions/workflows/ci.yml). Extract the archive and run the following commands in that folder with [uv](https://docs.astral.sh/uv/). The wheel includes the frontend.
 
 ~~~sh
-uv tool install --python 3.12 "./docxfoundry-0.5.0-py3-none-any.whl[agent,desktop]"
+uv tool install --python 3.12 "./docxfoundry-0.6.0-py3-none-any.whl[agent,desktop]"
 docxfoundry studio
 ~~~
 
@@ -37,7 +37,9 @@ npm run build --prefix studio
 uv run --locked docxfoundry studio
 ~~~
 
-[Studio guide](docs/studio.md) · [English manuscript](examples/aliasing.md) · [Engine setup](docs/conversion.md)
+On Windows, double-click `install.cmd` in the extracted build artifact to install and open Studio.
+
+[Document workflows](docs/workflows.md) · [Studio guide](docs/studio.md) · [English manuscript](examples/aliasing.md) · [Engine setup](docs/conversion.md)
 
 ## <img src="docs/art/page.svg" width="22" alt=""> See where a page moved
 

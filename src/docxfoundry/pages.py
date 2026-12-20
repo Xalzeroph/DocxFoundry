@@ -1,6 +1,7 @@
 """PDF measurements. Coordinates use physical page numbers and millimetres."""
 
 import base64
+from collections import defaultdict
 from io import BytesIO
 from math import ceil
 from pathlib import Path
@@ -11,7 +12,7 @@ from PIL import Image
 from pypdfium2 import raw
 
 from .alignment import compare, fingerprints
-from .geometry import POINT, body_bounds, overflows
+from .geometry import POINT, body_bounds, overflows, rectangles
 from .profile import Profile
 
 # PDFium requires serial API access within one process.
@@ -62,10 +63,51 @@ def preview(page, width):
         bitmap.close()
 
 
+def _header_evidence(page, layout, n, head):
+    spec = head.verify
+    assert spec is not None
+    sizes = set()
+    fonts = set()
+    candidates = []
+    text_bottom = 0
+    left, top, right, _ = body_bounds(page, layout, n)
+    for obj, kind, (x, y, r, b) in rectangles(page):
+        if b > top:
+            continue
+        if kind == "text":
+            text_bottom = max(text_bottom, b)
+            if spec.size:
+                sizes.add(round(obj.get_font_size(), 2))
+            if spec.fonts:
+                fonts.add(obj.get_font().get_base_name().split("+")[-1])
+        elif (
+            kind == "path"
+            and spec.rule
+            and y > 0
+            and r > x
+            and b - y <= spec.rule_tolerance_mm
+            and abs(x - left) <= spec.rule_tolerance_mm
+            and abs(r - right) <= spec.rule_tolerance_mm
+        ):
+            candidates.append(y)
+    if spec.size and (not sizes or any(abs(v - head.size_pt) > 0.1 for v in sizes)):
+        yield "header.size", head.size_pt, sorted(sizes)
+    accepted = {v.casefold().replace(" ", "") for v in spec.fonts}
+    if accepted and (not fonts or any(v.casefold().replace(" ", "") not in accepted for v in fonts)):
+        yield "header.font", spec.fonts, sorted(fonts)
+    if spec.rule and not any(y >= text_bottom for y in candidates):
+        yield "header.rule", [round(left, 2), round(right, 2)], None
+
+
 def _measure(path: Path, profile: Profile, images: bool, matching: bool = True) -> dict:
     rows: list[dict] = []
     issues = []
     section = 1
+    head = profile.headers
+    if (profile.section_mm or (head and head.section_titles)) and not profile.page_sections:
+        raise ValueError(
+            "Map physical section starts in page_sections before auditing section-specific rules"
+        )
     unmeasured = []
 
     def flag(code, page, expected, actual):
@@ -96,6 +138,9 @@ def _measure(path: Path, profile: Profile, images: bool, matching: bool = True) 
                     if hits:
                         row["overflows"] = hits
                         issues.extend(hit | {"page": n} for hit in hits)
+                if head and head.verify and n >= head.from_page:
+                    for code, expected, actual in _header_evidence(page, layout, n, head):
+                        flag(code, n, expected, actual)
                 rows.append(row)
             finally:
                 page.close()
@@ -110,9 +155,8 @@ def _measure(path: Path, profile: Profile, images: bool, matching: bool = True) 
                 unmeasured.append(n)
                 row["unmeasured"] = True
             row["section"] = section
-            head = profile.headers
             if head and n >= head.from_page:
-                expected = head.odd if n % 2 else head.even
+                expected = head.section_titles.get(section, head.odd) if n % 2 else head.even
                 actual = " ".join(s[2] for s in spans if s[0] < layout.top)
                 if compact(actual) != compact(expected):
                     flag("header.text", n, expected, actual)
@@ -133,12 +177,27 @@ def _measure(path: Path, profile: Profile, images: bool, matching: bool = True) 
                 row["x_mm"] = round(x, 2)
                 if abs(x - target) > profile.tolerance_mm:
                     flag("anchor.x", n, target, round(x, 2))
+        if profile.bookmarks:
+            bookmarks = defaultdict(list)
+            for entry in document.get_toc():
+                title = entry.get_title()
+                dest = entry.get_dest()
+                if title in profile.bookmarks and dest is not None:
+                    index = dest.get_index()
+                    if 0 <= index < size:
+                        bookmarks[title].append(index + 1)
+            for title, rule in profile.bookmarks.items():
+                targets = bookmarks[title]
+                if len(targets) != 1:
+                    flag("bookmark.target", None, title, targets)
+                elif rule.page and targets[0] != rule.page:
+                    flag("bookmark.page", targets[0], dict(title=title, page=rule.page), targets[0])
+                if rule.recto and len(targets) == 1 and targets[0] % 2 == 0:
+                    flag("bookmark.recto", targets[0], dict(title=title, side="recto"), targets[0])
     if size < profile.body_page:
         flag("body.missing", None, profile.body_page, size)
     if profile.headers and size < profile.headers.from_page:
         flag("header.missing", None, profile.headers.from_page, size)
-    if profile.section_mm and not profile.page_sections:
-        raise ValueError("Map physical section starts in page_sections before auditing a mixed layout")
     return {
         "status": "issues" if issues else "incomplete" if unmeasured else "pass",
         "profile": profile.name,
@@ -148,7 +207,8 @@ def _measure(path: Path, profile: Profile, images: bool, matching: bool = True) 
         + (["bounds"] if profile.check_bounds else [])
         + (["header"] if profile.headers else [])
         + (["footer"] if profile.folio else [])
-        + (["anchor"] if profile.anchor != "none" else []),
+        + (["anchor"] if profile.anchor != "none" else [])
+        + (["bookmarks"] if profile.bookmarks else []),
         "pages": rows,
         "issues": issues,
         "unmeasured": unmeasured,

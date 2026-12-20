@@ -5,12 +5,19 @@ from pathlib import Path
 from typing import Literal
 
 from docx.text.paragraph import Paragraph
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from .artifacts import RevisionConflict, output
 from .document import revision
 from .manuscript import Index
 from .wordml import load_doc, xml
+
+
+class ParagraphSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str
+    style: str | None = None
+    page_break_before: bool = False
 
 
 class Change(BaseModel):
@@ -27,6 +34,10 @@ class Change(BaseModel):
         "merge_next",
     ]
     value: str = ""
+    paragraphs: list[ParagraphSpec] = Field(default_factory=list)
+
+
+CHANGES = TypeAdapter(list[Change])
 
 
 def _markdown(data, changes):
@@ -37,6 +48,8 @@ def _markdown(data, changes):
     edits = []
     for op, row, other in changes:
         start, end = row["start"], row["end"]
+        if op.paragraphs:
+            raise ValueError("Use Markdown source in value for a Markdown document")
         value = op.value.replace("\r\n", "\n").replace("\n", newline)
         match op.action:
             case "replace":
@@ -77,9 +90,18 @@ def _word(doc, changes):
         if op.action == "style":
             p.style = op.value
         elif op.action in {"insert_after", "insert_before"}:
-            new = xml("p")
-            (node.addnext if op.action == "insert_after" else node.addprevious)(new)
-            Paragraph(new, doc).add_run(op.value)
+            anchor = node
+            for spec in op.paragraphs or [ParagraphSpec(text=op.value)]:
+                new = xml("p")
+                (anchor.addnext if op.action == "insert_after" else anchor.addprevious)(new)
+                inserted = Paragraph(new, doc)
+                if spec.style:
+                    inserted.style = spec.style
+                if spec.page_break_before:
+                    inserted.paragraph_format.page_break_before = True
+                inserted.add_run(spec.text)
+                if op.action == "insert_after":
+                    anchor = new
         elif op.action == "move_after":
             target = nodes[other["paragraph"]]
             if target.getparent() is not node.getparent():
@@ -136,6 +158,8 @@ def restructure(
     changes = []
     used = set()
     for op in operations:
+        if op.paragraphs and (op.value or op.action not in {"insert_before", "insert_after"}):
+            raise ValueError("Use paragraphs only for an insertion in place of value")
         row = by_id[op.target]
         other = None
         if op.action == "move_after":

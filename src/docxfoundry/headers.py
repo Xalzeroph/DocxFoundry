@@ -90,12 +90,13 @@ def running_head(sec, head):
 
 def office_print_copy(source: Path, dest: Path, policy: Profile) -> Path:
     """Translate generated Word IF fields for Writer without changing the delivered DOCX."""
-    head = policy.headers
-    if head is None:
+    headers = policy.headers
+    if headers is None:
         return source
     doc = load_doc(source)
     doc.settings.odd_and_even_pages_header_footer = True
     for i, sec in enumerate(doc.sections, 1):
+        head = headers.at(i)
         layout = policy.layout(i)
         if layout.binding == "left" and layout.gutter:
             sec.left_margin = Mm(layout.left + layout.gutter)

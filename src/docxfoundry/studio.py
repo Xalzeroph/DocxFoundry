@@ -67,7 +67,12 @@ class Workspace:
             if src.suffix == ".docx":
                 doc = load_doc(src)
                 index = Index.build(src, doc)
-                return dict(objects=objects(doc), blocks=index.rows)
+                return dict(
+                    objects=objects(doc),
+                    blocks=index.rows,
+                    revision=index.revision,
+                    paragraph_styles=[style.name for style in doc.styles if style.type == 1],
+                )
         if action == "page" and src.suffix == ".pdf":
             dest = work / "page.png"
             dest.write_bytes(render_page(src, int(data["page"])))
@@ -77,6 +82,61 @@ class Workspace:
             if src.suffix not in (".md", ".docx") or src.suffix != baseline.suffix:
                 raise ValueError("Select two versions of the same document type.")
             return changes(src, baseline, data.get("cursor", 0))
+        if action == "revise":
+            from .structure import CHANGES, restructure
+
+            preview = data.get("preview", True)
+            dest = work / "revised.docx"
+            result = restructure(
+                src, dest, CHANGES.validate_python(data["operations"]), data["revision"], preview=preview
+            )
+            return result if preview else dest
+        if action == "sharing":
+            from .word_review import sharing_inventory
+
+            return sharing_inventory(src)
+        if action == "word-compare":
+            from .word_review import compare_word
+
+            dest = work / "comparison.docx"
+            compare_word(src, self.files[data["earlier"]], dest, data["author"])
+            return dest
+        if action == "word-resolve":
+            from .word_review import resolve_word
+
+            dest = work / "resolved.docx"
+            preview = data.get("preview", True)
+            result = resolve_word(
+                src, dest, data["revision"], data["decision"], data["removeComments"], preview=preview
+            )
+            return result if preview else dest
+        if action == "template-fields":
+            from .templates import inventory
+
+            return inventory(src)
+        if action in {"template-fill", "template-merge"}:
+            from .templates import FillValues, fill, merge, read_records
+
+            preview = data.get("preview", True)
+            if action == "template-fill":
+                dest = work / "document.docx"
+                result = fill(
+                    src,
+                    dest,
+                    FillValues.validate_python(data["values"]),
+                    data["revision"],
+                    preview=preview,
+                )
+                return result if preview else dest
+            dest = work / "documents"
+            result = merge(
+                src,
+                dest,
+                read_records(data["table"], data["format"]),
+                data["revision"],
+                preview=preview,
+            )
+            return result if preview else Path(shutil.make_archive(str(dest), "zip", dest))
         if action == "convert":
             mode = data["mode"]
             dest = work / ("result" + ROUTES[mode][1])
@@ -98,8 +158,10 @@ class Workspace:
             else Profile.model_validate(data["rules"])
         )
         baseline = self.files[data["baseline"]] if data.get("baseline") else None
-        if action == "audit" and src.suffix == ".pdf":
-            report = audit(src, profile, images=True, baseline=baseline)
+        if action in {"audit", "check"} and src.suffix == ".pdf":
+            report = audit(src, profile, images=action == "audit", baseline=baseline)
+            if action == "check":
+                return report
             dest = work / "review.html"
             save(report, dest)
             return dest, report["status"]
@@ -114,11 +176,14 @@ class Workspace:
         if action == "publish":
             release = work / "release"
             receipt = publish_manuscript(
-                src, profile, release, renderer=data["renderer"], baseline=baseline
+                src,
+                profile,
+                release,
+                renderer=data["renderer"],
+                baseline=baseline,
+                screen=data.get("screen", False),
             )
-            return Path(shutil.make_archive(str(work / "release"), "zip", release)), receipt["audit"][
-                "status"
-            ]
+            return Path(shutil.make_archive(str(work / "release"), "zip", release)), receipt["status"]
         raise ValueError("Unknown action for this input")
 
 

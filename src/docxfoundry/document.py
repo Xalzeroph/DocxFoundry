@@ -189,10 +189,21 @@ def plan(path: Path, policy: Profile) -> dict:
     if policy.headers:
         if policy.headers.from_section > len(doc.sections):
             raise ValueError("Running head starts beyond the final section")
+        if any(
+            not policy.headers.from_section <= section <= len(doc.sections)
+            for section in policy.headers.section_titles
+        ):
+            raise ValueError("Running head titles must refer to sections within the header range")
         change("document", "odd_even", doc.settings.odd_and_even_pages_header_footer, False)
         for i, sec in enumerate(doc.sections, 1):
-            if i >= policy.headers.from_section and not header_matches(sec, policy.headers):
-                change(f"section:{i}", "running_head", "existing", policy.headers.model_dump())
+            head = policy.headers.at(i)
+            if i >= head.from_section and not header_matches(sec, head):
+                change(
+                    f"section:{i}",
+                    "running_head",
+                    "existing",
+                    head.model_dump(exclude={"verify", "section_titles"}),
+                )
     for name, typo in policy.styles.items():
         if name not in doc.styles:
             raise ValueError(f"No such style: {name}")
@@ -240,7 +251,7 @@ def apply_layout(doc, pol: Profile):
         if pol.headers and i >= pol.headers.from_section:
             if sec.different_first_page_header_footer:
                 raise ValueError("Section has a distinct first page header; review before replacing")
-            running_head(sec, pol.headers)
+            running_head(sec, pol.headers.at(i))
     if pol.fit_tables:
         fit_inline_tables(doc, apply=True)
     for name, style in pol.styles.items():

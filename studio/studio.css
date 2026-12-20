@@ -782,3 +782,105 @@ article .formula math {
   display: flex;
   justify-content: space-between;
 }
+
+.workbench-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  margin-bottom: 16px;
+}
+.workbench-nav button {
+  flex: 1;
+  display: block;
+  min-height: 30px;
+  font-size: 12px;
+  padding: 5px;
+}
+.workbench-nav button[aria-pressed="true"] {
+  background: var(--paper);
+  color: var(--green);
+  font-weight: 650;
+}
+.findings button {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  margin-block: 6px;
+  padding: 8px;
+}
+.findings small {
+  display: block;
+  color: var(--muted);
+}
+.template label {
+  display: block;
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.template label input:not([type="file"]) {
+  display: block;
+  width: 100%;
+  padding: 7px;
+  border: 1px solid var(--border);
+  background: var(--field);
+  color: var(--ink);
+  border-radius: 6px;
+  margin-top: 4px;
+}
+
+.sharing {
+  margin-top: 18px;
+}
+.sharing dl {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-block: 12px;
+}
+.sharing dt {
+  color: var(--muted);
+}
+.sharing dd {
+  margin: 2px 0 9px;
+}
+.review-author {
+  margin-top: 9px;
+  display: block;
+  width: 100%;
+  padding: 7px;
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.word-editor label:not(.check) {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 10px;
+}
+.word-editor input:not([type="checkbox"]),
+.word-editor select,
+.word-editor textarea {
+  display: block;
+  width: 100%;
+  padding: 7px;
+  color: var(--ink);
+  background: var(--field);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  margin-top: 4px;
+  font: inherit;
+}
+.word-editor textarea {
+  resize: vertical;
+}

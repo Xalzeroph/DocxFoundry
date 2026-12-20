@@ -2,6 +2,7 @@
 
 import base64
 from collections.abc import Callable
+from dataclasses import dataclass
 from inspect import Parameter, signature
 from pathlib import Path
 from typing import Any
@@ -23,27 +24,38 @@ class Step(Request):
     action: str
 
 
+@dataclass(frozen=True, slots=True)
+class Action:
+    name: str
+    category: str
+    operation: Callable
+    params: type[BaseModel]
+
+
 class Gateway:
     """Register typed operations once. Only the requested schema crosses the wire."""
 
     def __init__(self, root: Path):
         self.root = root
-        self.actions: dict[str, tuple[Callable, type[BaseModel]]] = {}
-        self.action(self.help)
-        self.action(self.batch)
+        self.actions: dict[str, Action] = {}
+        self.action("Discover")(self.help)
+        self.action("Automate")(self.batch)
 
-    def action(self, fn):
-        fields: dict[str, Any] = {
-            k: (p.annotation, ... if p.default is Parameter.empty else p.default)
-            for k, p in signature(fn).parameters.items()
-        }
-        model = create_model(
-            fn.__name__,
-            __config__=ConfigDict(extra="forbid", strict=True, allow_inf_nan=False),
-            **fields,
-        )
-        self.actions[fn.__name__] = (fn, model)
-        return fn
+    def action(self, category: str):
+        def register(fn):
+            fields: dict[str, Any] = {
+                name: (p.annotation, ... if p.default is Parameter.empty else p.default)
+                for name, p in signature(fn).parameters.items()
+            }
+            model = create_model(
+                fn.__name__,
+                __config__=ConfigDict(extra="forbid", strict=True, allow_inf_nan=False),
+                **fields,
+            )
+            self.actions[fn.__name__] = Action(fn.__name__, category, fn, model)
+            return fn
+
+        return register
 
     def schema(self):
         schema = Request.model_json_schema()
@@ -53,14 +65,23 @@ class Gateway:
     def help(self, action: str | None = None):
         """List actions or supply action to see its parameter schema."""
         if action is None:
+            categories: dict[str, list[str]] = {}
+            for spec in self.actions.values():
+                categories.setdefault(spec.category, []).append(spec.name)
             return dict(
-                actions={k: fn.__doc__ for k, (fn, _) in self.actions.items()},
+                actions={name: spec.operation.__doc__ for name, spec in self.actions.items()},
+                categories=categories,
                 example={"action": "help", "params": {"action": "read"}},
             )
         if action not in self.actions:
             raise ValueError("Unknown action. Call help for available actions.")
-        fn, model = self.actions[action]
-        return dict(action=action, description=fn.__doc__, params=model.model_json_schema())
+        spec = self.actions[action]
+        return dict(
+            action=action,
+            category=spec.category,
+            description=spec.operation.__doc__,
+            params=spec.params.model_json_schema(),
+        )
 
     def batch(self, steps: list[Step]):
         """Run ordered actions. Use {"$ref":"0.revision"} for prior results. Stops on failure. Prior outputs remain."""
@@ -96,9 +117,9 @@ class Gateway:
                         "actions": list(self.actions),
                     }
                 }
-            fn, model = self.actions[request.action]
-            params = model.model_validate(request.params)
-            value = fn(**dict(params))
+            spec = self.actions[request.action]
+            params = spec.params.model_validate(request.params)
+            value = spec.operation(**dict(params))
             if isinstance(value, bytes):
                 return {"mime": "image/png", "image": base64.b64encode(value).decode("ascii")}
             return value

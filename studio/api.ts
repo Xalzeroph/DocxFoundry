@@ -1,6 +1,20 @@
 const secret = location.hash.slice(1);
-export type Block = { text: string; kind: string; level?: number; paragraph: number };
-export type DocInfo = { objects?: Record<string, number>; blocks?: Block[]; page_count?: number };
+export type Block = {
+  text: string;
+  kind: string;
+  level?: number;
+  paragraph: number;
+  id?: string;
+  protected?: boolean;
+  table?: boolean;
+};
+export type DocInfo = {
+  objects?: Record<string, number>;
+  blocks?: Block[];
+  page_count?: number;
+  revision?: string;
+  paragraph_styles?: string[];
+};
 export type FileTab = {
   id: string;
   name: string;

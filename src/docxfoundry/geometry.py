@@ -14,12 +14,10 @@ def body_bounds(page, layout, number):
     return left, layout.top, right, height * POINT - layout.bottom
 
 
-def overflows(page, box, tolerance):
-    """Report the outermost visible candidate on each side of the writing area."""
+def rectangles(page):
+    """Yield object bounds in displayed coordinates, with crop and rotation applied."""
     x0, y0, x1, y1 = page.get_bbox()
-    left, top, right, bottom = box
     rotation = page.get_rotation()
-    worst = {}
     kinds = {
         raw.FPDF_PAGEOBJ_TEXT: "text",
         raw.FPDF_PAGEOBJ_IMAGE: "image",
@@ -43,10 +41,19 @@ def overflows(page, box, tolerance):
         else:
             coords = (a - x0, y1 - d, c - x0, y1 - b)
         rect = [round(v * POINT, 2) for v in coords]
+        yield obj, kinds[obj.type], rect
+
+
+def overflows(page, box, tolerance):
+    """Report the outermost visible candidate on each side of the writing area."""
+    left, top, right, bottom = box
+    width, height = (v * POINT for v in page.get_size())
+    worst = {}
+    for _, kind, rect in rectangles(page):
         x, y, r, z = rect
         if z <= top or y >= bottom:
             continue
-        if max(a - x0, b - y0, x1 - c, y1 - d) * POINT <= tolerance:
+        if max(x, y, width - r, height - z) <= tolerance:
             continue
         for side, limit, value, distance in (
             ("left", left, x, left - x),
@@ -62,6 +69,6 @@ def overflows(page, box, tolerance):
                 actual=value,
                 overrun_mm=round(distance, 2),
                 box_mm=rect,
-                kind=kinds[obj.type],
+                kind=kind,
             )
     return list(worst.values())

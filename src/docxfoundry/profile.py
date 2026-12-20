@@ -34,6 +34,10 @@ class Layout(Model):
             raise ValueError("Margins leave no writing area")
         return self
 
+    def centered(self) -> Self:
+        margin = (self.left + self.right + self.gutter) / 2
+        return self.model_copy(update={"left": margin, "right": margin, "gutter": 0, "binding": "left"})
+
     def origin(self, page: int) -> float:
         return self.right if self.binding == "mirror" and page % 2 == 0 else self.left + self.gutter
 
@@ -46,6 +50,15 @@ class Typography(Model):
     bold: bool | None = None
 
 
+class HeaderChecks(Model):
+    """Optional checks against rendered glyphs and the header rule."""
+
+    fonts: list[str] = Field(default_factory=list)
+    size: bool = True
+    rule: bool = True
+    rule_tolerance_mm: MM = 1
+
+
 class RunningHead(Model):
     odd: str
     even: str
@@ -54,12 +67,26 @@ class RunningHead(Model):
     size_pt: float = Field(9, gt=0)
     font: str = "Times New Roman"
     east_asia: str = "宋体"
+    verify: HeaderChecks | None = None
+    section_titles: dict[PositiveInt, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def plain(self) -> Self:
-        if any(ch in s for s in (self.odd, self.even) for ch in '"\\\r\n{}'):
+        if any(
+            ch in s for s in (self.odd, self.even, *self.section_titles.values()) for ch in '"\\\r\n{}'
+        ):
             raise ValueError("Only plain running titles are supported")
         return self
+
+    def at(self, section: int) -> Self:
+        return self.model_copy(update={"odd": self.section_titles.get(section, self.odd)})
+
+
+class BookmarkCheck(Model):
+    """An exported PDF outline entry, with an optional physical-page constraint."""
+
+    page: PositiveInt | None = None
+    recto: bool = False
 
 
 class Profile(Model):
@@ -77,6 +104,7 @@ class Profile(Model):
     tolerance_mm: MM = 0.5
     check_bounds: bool = True
     fit_tables: bool = False
+    bookmarks: dict[str, BookmarkCheck] = Field(default_factory=dict)
     evidence: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -94,6 +122,14 @@ class Profile(Model):
 
     def layout(self, section: int) -> Layout:
         return self.section_mm.get(section, self.page_mm)
+
+    def centered(self) -> Self:
+        return self.model_copy(
+            update={
+                "page_mm": self.page_mm.centered(),
+                "section_mm": {index: layout.centered() for index, layout in self.section_mm.items()},
+            }
+        )
 
     @classmethod
     def load(cls, path: Path) -> Self:

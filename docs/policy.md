@@ -67,3 +67,21 @@ The comparison matches unique normalized body lines, weighted by length. Both pa
 `release --renderer office` translates generated running heads into separate odd and even stories in a temporary print file. A fixed left gutter is added to the left margin of that file. The delivered Word document keeps its nested fields and original binding semantics. Direct `convert --mode office` uses the input as provided. Use `release` when applying a running-head policy.
 
 `fit_tables: true` 会将正文顶层嵌入式表格居中，首选宽度设为整栏。旧文档还会在预览中列出兼容模式变更。应用后需复核分页。使用 LibreOffice 按规范发布时，临时打印稿使用独立奇偶页页眉，并将固定左装订线并入左页边距。交付的 Word 文档保留条件域和装订线。
+
+## Advanced running head and bookmark checks
+
+For a template with multiple experiments, set `headers.section_titles` to map Word section numbers to odd-page titles. `headers.even` remains the default even-page text. Set `page_sections` to map physical PDF starts to their corresponding Word sections. Word fields follow its PAGE number, while the audit uses the physical sheet. If a source restarts its page number, verify its parity after export.
+
+Add `headers.verify` to measure the PDF. `fonts` lists accepted PDF font names without subset prefixes. `size` checks the configured running head size. `rule` checks for a horizontal vector rule below the heading spanning the text width. `rule_tolerance_mm` controls endpoint tolerance. These checks are opt-in.
+
+`bookmarks` maps exact outline titles to a physical `page` and optional `recto: true`. The cited outline entry must resolve uniquely. Bookmarks are verified separately from the visible TOC and its internal hyperlinks.
+
+~~~yaml
+bookmarks:
+  "1. Observation": {page: 1, recto: true}
+headers:
+  odd: Field notes
+  even: Materials laboratory
+  size_pt: 9
+  verify: {size: true, rule: true}
+~~~

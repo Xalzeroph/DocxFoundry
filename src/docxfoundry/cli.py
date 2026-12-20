@@ -11,7 +11,6 @@ from pypdfium2 import PdfiumError
 from yaml import YAMLError
 
 from . import (
-    Change,
     Edit,
     Profile,
     audit,
@@ -130,13 +129,13 @@ def compare_cmd(document, baseline, cursor, limit):
 @dest
 def revise_cmd(document, operations, expect, write, out):
     """Edit Markdown or Word blocks by id in one batch. Preview by default."""
-    from pydantic import TypeAdapter
+    from .structure import CHANGES
 
     emit(
         restructure(
             document,
             out,
-            TypeAdapter(list[Change]).validate_json(operations.read()),
+            CHANGES.validate_json(operations.read()),
             expect,
             preview=not write,
         )
@@ -333,6 +332,114 @@ def publish_cmd(document, insert, bookmark, profile, out):
         emit({"document": out / "document.docx", "pdf": pdf})
 
 
+@cli.group("template")
+def template_cmd():
+    """Inspect, fill or batch-generate documents from tagged Word controls."""
+
+
+@template_cmd.command("sample")
+@dest
+def template_sample_cmd(out):
+    """Create a synthetic Word template to try filling and mail merge."""
+    from .templates import sample
+
+    sample(out)
+    emit({"document": out})
+
+
+@template_cmd.command("fields")
+@click.argument("document", type=source)
+def fields_cmd(document):
+    """List tags and report whether each control can be filled."""
+    from .templates import inventory
+
+    emit(inventory(document))
+
+
+data_file = click.option(
+    "--data",
+    type=click.File("r", encoding="utf-8-sig"),
+    required=True,
+    help="Data file, or - for stdin.",
+)
+expected_revision = click.option("--expect", required=True, help="Template revision from fields.")
+write_copy = click.option(
+    "--write", "apply", is_flag=True, help="Publish new files. Default is preview."
+)
+
+
+@template_cmd.command("fill")
+@click.argument("document", type=source)
+@data_file
+@expected_revision
+@dest
+@write_copy
+def fill_cmd(document, data, expect, out, apply):
+    """Fill one Word document from a tag-to-text JSON object."""
+    from .templates import FillValues, fill
+
+    values = FillValues.validate_json(data.read())
+    emit(fill(document, out, values, expect, preview=not apply))
+
+
+@template_cmd.command("merge")
+@click.argument("document", type=source)
+@data_file
+@expected_revision
+@dest
+@write_copy
+@click.option(
+    "--csv", "as_csv", is_flag=True, help="Read CSV from stdin or a file without a .csv suffix."
+)
+def merge_cmd(document, data, expect, out, apply, as_csv):
+    """Generate one DOCX per record, in a new output folder."""
+    from .templates import merge, read_records
+
+    ext = ".csv" if as_csv else Path(data.name).suffix.lower()
+    records = read_records(data.read(), ext)
+    emit(merge(document, out, records, expect, preview=not apply))
+
+
+@cli.group("review")
+def review_cmd():
+    """Inspect sharing metadata and prepare Word review copies."""
+
+
+@review_cmd.command("sharing")
+@click.argument("document", type=source)
+def sharing_cmd(document):
+    """List privacy indicators and review objects without displaying metadata values."""
+    from .word_review import sharing_inventory
+
+    emit(sharing_inventory(document))
+
+
+@review_cmd.command("blackline")
+@click.argument("document", type=source)
+@click.option("--baseline", type=source, required=True)
+@click.option("--author", required=True)
+@dest
+def blackline_cmd(document, baseline, author, out):
+    """Use desktop Word to create a native tracked comparison."""
+    from .word_review import compare_word
+
+    emit(compare_word(document, baseline, out, author))
+
+
+@review_cmd.command("resolve")
+@click.argument("document", type=source)
+@click.option("--decision", type=click.Choice(["accept", "reject", "keep"]), default="keep")
+@click.option("--remove-comments", is_flag=True)
+@expected_revision
+@dest
+@write_copy
+def resolve_cmd(document, decision, remove_comments, expect, out, apply):
+    """Preview a review decision or save the resolved Word document."""
+    from .word_review import resolve_word
+
+    emit(resolve_word(document, out, expect, decision, remove_comments, preview=not apply))
+
+
 @cli.command("studio")
 @click.option("--no-browser", is_flag=True, help="Print the private session URL without opening it.")
 @click.option("--native", is_flag=True, help="Launch the Windows Tauri window with the desktop extra.")
@@ -350,15 +457,24 @@ def studio_cmd(no_browser, native):
 @click.option("--renderer", type=click.Choice(["word", "office"]), default="word")
 @click.option("--baseline", type=source)
 @click.option("--expect")
-def release_cmd(document, profile, out, renderer, baseline, expect):
+@click.option(
+    "--screen", is_flag=True, help="Also export a centered screen PDF with identical text-column width."
+)
+def release_cmd(document, profile, out, renderer, baseline, expect, screen):
     """Format Markdown or Word, render, audit and publish a new folder."""
     from .publication import publish_manuscript
 
     result = publish_manuscript(
-        document, Profile.load(profile), out, renderer=renderer, baseline=baseline, expected=expect
+        document,
+        Profile.load(profile),
+        out,
+        renderer=renderer,
+        baseline=baseline,
+        expected=expect,
+        screen=screen,
     )
     emit(result)
-    if result["audit"]["status"] != "pass":
+    if result["status"] != "pass":
         raise click.exceptions.Exit(2)
 
 

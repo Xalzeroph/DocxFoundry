@@ -35,6 +35,13 @@ jobs:
       - run: uv run --no-sync docxfoundry doctor
       - run: uv run --no-sync docxfoundry mcp-config --root examples
       - run: uv run --no-sync docxfoundry compare examples/aliasing.md --baseline examples/sampling.md
+      - name: Generate and fill a synthetic Word template
+        shell: bash
+        run: |
+          uv run --no-sync docxfoundry template sample -o scratch/template.docx
+          revision=$(uv run --no-sync docxfoundry template fields scratch/template.docx | uv run --no-sync python -c 'import json,sys;x=json.load(sys.stdin);assert len(x["controls"])==3;print(x["revision"])')
+          uv run --no-sync docxfoundry template merge scratch/template.docx --data examples/participants.csv --expect "$revision" -o scratch/participants --write
+          uv run --no-sync docxfoundry read scratch/participants/Example-A.docx --query "Avery Brooks" | uv run --no-sync python -c 'import json,sys;assert json.load(sys.stdin)["blocks"]'
       - name: Discover the single MCP tool and run a linked read
         shell: bash
         run: |
@@ -79,10 +86,17 @@ jobs:
         run: |
           uv run --no-sync python -c 'from glob import glob;from zipfile import ZipFile; z=ZipFile(glob("dist/*.whl")[0]);assert all(z.getinfo("docxfoundry/assets/studio/"+name).file_size for name in ("index.html","studio.js","studio.css","THIRD_PARTY.txt"))'
 
+      - name: Prepare Studio download
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        shell: bash
+        run: |
+          mkdir -p dist/studio-download
+          cp dist/*.whl install.cmd dist/studio-download/
+
       - name: Publish the built wheel as a workflow artifact
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: docxfoundry-studio
-          path: dist/*.whl
+          path: dist/studio-download/
           if-no-files-found: error

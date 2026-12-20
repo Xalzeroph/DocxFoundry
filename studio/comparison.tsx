@@ -1,12 +1,20 @@
 import { useState } from "react";
 import { GitCompareArrows } from "lucide-react";
-import { type Block, call, withUploads } from "./api";
+import { type Block, call, download, output, withUploads } from "./api";
 import { FilePick } from "./widgets";
 import type { Props } from "./inspector";
 
 type Difference = { change: string; before: Block | null; after: Block | null };
 type Page = { changes: Difference[]; total: number; next_cursor: number | null };
-export function Comparison({ doc, t, busy, run }: Pick<Props, "doc" | "t" | "busy" | "run">) {
+export function Comparison({
+  doc,
+  t,
+  busy,
+  run,
+  native,
+}: Pick<Props, "doc" | "t" | "busy" | "run"> & { native: boolean }) {
+  const [author, authorAs] = useState("");
+
   const [file, choose] = useState<File>();
   const [shown, show] = useState<{ file: File; text?: string; page: Page; cursor: number }>();
   const result = shown && shown.file === file && shown.text === doc.text ? shown : undefined;
@@ -29,6 +37,19 @@ export function Comparison({ doc, t, busy, run }: Pick<Props, "doc" | "t" | "bus
       show({ file, text: doc.text, page, cursor });
     });
   }
+  function blackline() {
+    if (!file) return;
+    void run(t("Word tracked comparison", "生成 Word 修订对照"), async () => {
+      const blob = await withUploads(async (send) =>
+        output("word-compare", {
+          key: doc.key,
+          earlier: await send(".docx", file),
+          author: author.trim(),
+        }),
+      );
+      download(blob, doc.name.replace(/\.docx$/i, ".comparison.docx"));
+    });
+  }
   return (
     <>
       <h4>
@@ -45,6 +66,20 @@ export function Comparison({ doc, t, busy, run }: Pick<Props, "doc" | "t" | "bus
         <button className="secondary" disabled={!!busy} onClick={() => compare()}>
           {title}
         </button>
+      )}
+      {file && native && doc.ext === ".docx" && (
+        <>
+          <input
+            className="review-author"
+            value={author}
+            onChange={(e) => authorAs(e.target.value)}
+            aria-label={t("Revision author", "修订人")}
+            placeholder={t("Revision author", "修订人")}
+          />
+          <button className="secondary" disabled={!!busy || !author.trim()} onClick={blackline}>
+            {t("Save Word comparison", "另存 Word 修订对照")}
+          </button>
+        </>
       )}
       {result && (
         <section className="comparison">

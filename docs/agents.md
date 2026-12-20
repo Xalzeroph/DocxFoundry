@@ -38,6 +38,8 @@ With `examples` as root, this request returns the headings in one manuscript.
 | Inspect | `read`, `inspect_docx`, `extract_profile` | Text windows, outline, object inventory and observed settings |
 | Write | `create_markdown`, `revise_blocks`, `compare` | New UTF-8 source, structural edits and block changes |
 | Review | `track_edit`, `patch_docx` | Tracked Word edits and comments |
+| Template | `create_template`, `template_fields`, `fill_template`, `merge_template` | Native Word controls and CSV/JSON batches |
+| Review copies | `sharing_inventory`, `compare_word`, `resolve_word` | Sharing indicators and native Word review |
 | Format | `plan_format`, `apply_format` | Changes guarded by document and profile revisions |
 | Inspect output | `audit_pdf`, `preview_page` | Measurements and PNG crops |
 | Deliver | `convert_document`, `release_manuscript` | New artifact or audited release folder |
@@ -87,3 +89,5 @@ Replace the placeholders with values from the read result. Add `--write` to comm
 ~~~json
 [{"target":"BLOCK_ID","action":"replace","value":"## Reading the sampled spectrum"}]
 ~~~
+
+The help response groups actions under `categories`. Each action still accepts `params`. For `revise_blocks`, a Word insertion can supply `paragraphs` containing text, a named paragraph style and an optional page break. For `release_manuscript`, `screen: true` also generates the centered reading edition, and `status` covers both editions. `compare_word` and writes from `resolve_word` require `--allow-conversion word`.
