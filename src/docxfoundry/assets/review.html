@@ -1,0 +1,46 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>DocxFoundry · 版面复核</title>
+<style>
+:root{--ink:#16283f;--muted:#566478;--line:#d7dee4;--teal:#006b59;--rust:#a13415}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:#f0f3f6;font:15px/1.55 system-ui,'Microsoft Yahei',sans-serif}header,nav,.meta{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{background:var(--ink);color:white;padding:14px 4vw}header strong{font:700 23px Georgia}header span{font-size:13px;color:#cdf0f0}main{max-width:1550px;margin:auto;padding:22px 4vw}nav{margin:0 0 21px}h1{font-size:23px;margin:0}h2{font-size:16px;margin:0 0 10px}small,footer{color:var(--muted)}button{cursor:pointer;font:inherit;color:inherit;border:1px solid var(--line);background:white;border-radius:6px;padding:6px 10px}button:hover{border-color:var(--teal)}.bar{display:flex;gap:5px;align-items:center;flex-wrap:wrap}.bar button{font-size:13px;min-width:33px;padding:5px}.bad{background:#feeadf;color:var(--rust)}.on{box-shadow:0 0 0 2px #006b59 inset}.main{display:grid;grid-template-columns:minmax(0,1fr) 300px;align-items:start;gap:24px;margin:18px 0}aside{background:white;border:1px solid var(--line);border-radius:9px;padding:18px;overflow-wrap:anywhere}#sheets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.sheet{position:relative;box-shadow:0 3px 12px #24385918}.sheet img{width:100%;display:block}i{position:absolute;top:0;bottom:0;border-left:2px dashed var(--teal);pointer-events:none}i.actual{border-left:2px solid #de5420}figure{margin:0;min-width:0}figcaption{font-size:13px;margin:8px 0;text-align:center}.item{display:block;text-align:left;width:100%;white-space:normal;overflow-wrap:anywhere;margin:5px 0 8px;font-size:14px}.item small{display:block}.key{padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}.key b{color:var(--teal)}.items{max-height:53vh;overflow:auto}.good{color:var(--teal)}footer{font-size:13px;padding:10px 0}input{accent-color:var(--teal)}.zoom #sheets{grid-template-columns:1fr}.zoom .sheet{cursor:zoom-out}.sheet{cursor:zoom-in}#total{font-weight:600}
+@media(max-width:830px){.main{grid-template-columns:1fr}.items{max-height:32vh}main{padding:15px}h1{font-size:18px}}@media(max-width:520px){#sheets{grid-template-columns:1fr}header{gap:4px}}
+</style></head><body><header><strong>DocxFoundry</strong><span>本地报告　 /　 Word 版面复核</span></header>
+<main><nav><div><h1 id="name"></h1><small id="totals"></small></div><div class="bar"><label><input type="checkbox" checked id="marks"> 参考线</label><button id="prev">上一组</button><button id="next">下一组</button><button id="json">导出 JSON</button></div></nav>
+<div class="bar" id="pages"></div>
+<div class="main"><div><div id="sheets"></div><footer>绿色虚线为规范位置，橙色实线为偏离位置。点击页面切换单页和双页。页号按 PDF 的物理顺序计算。</footer></div>
+<aside><h2 id="status" aria-live="polite"></h2><div class="key" id="checks"></div><div id="summary"></div><p><b>定位问题</b></p><div id="issues" class="items"></div></aside></div>
+<footer>页面图像嵌入本文件，请按原稿的保密级别保存。结果只覆盖上方列明的检查项。</footer></main>
+<script type="application/json" id="data">@@DATA@@</script>
+<script>
+const r=JSON.parse(document.getElementById('data').textContent),$=id=>document.getElementById(id),n=r.pages.length;
+const names={'anchor.x':'正文起点偏移','header.text':'页眉文字','footer.text':'页码文字','paper.width':'纸张宽度','paper.height':'纸张高度','anchor.missing':'未找到正文','body.missing':'缺少正文页','header.missing':'缺少页眉页'};
+const titles={'anchor':'正文起点','header':'页眉','footer':'页码','paper':'纸张'};
+let cur=0,step=2;
+function add(parent,tag,text,cls=''){const node=document.createElement(tag);node.className=cls;node.textContent=text;parent.append(node);return node}
+$('name').textContent=r.profile;$('totals').textContent=n+' 页  /  '+r.issues.length+' 项异常  /  '+r.unmeasured.length+' 页无可提取文字';
+$('checks').textContent='检查范围　'+r.checks.map(k=>titles[k]).join('、');
+$('status').textContent={pass:'已选检查项全部通过',issues:'存在不符项',incomplete:'部分页面无法测量'}[r.status];
+$('status').className=r.status==='pass'?'good':'bad';
+const faulty=new Set(r.issues.map(t=>t.page).concat(r.unmeasured));
+const controls=r.pages.map((p,i)=>{let b=add($('pages'),'button',p.page,faulty.has(p.page)?'bad':'');b.onclick=()=>show(i);return b});
+for(const t of r.issues){let b=add($('issues'),'button',(t.page?'第 '+t.page+' 页　':'')+(names[t.code]||t.code),'item');add(b,'small','要求 '+t.expected+'　实际 '+(t.actual??'未检出'));b.onclick=()=>show((t.page||1)-1)}
+for(const t of r.unmeasured){add($('issues'),'button','第 '+t+' 页　需要人工复核','item').onclick=()=>show(t-1)}
+if(!faulty.size)add($('issues'),'small','未发现异常。')
+function show(index){
+ cur=Math.max(0,Math.min(index,n-1)); $('sheets').replaceChildren(); $('summary').replaceChildren();
+ document.body.classList.toggle('zoom',step===1);controls.forEach((b,i)=>b.classList.toggle('on',i>=cur&&i<cur+step));
+ for(const p of r.pages.slice(cur,cur+step)){
+ let f=add($('sheets'),'figure',''),s=add(f,'div','','sheet'),img=add(s,'img','');img.src='data:image/jpeg;base64,'+p.thumbnail;img.alt='第 '+p.page+' 页';
+ s.onclick=()=>{step=3-step;show(step===1?p.page-1:Math.floor((p.page-1)/2)*2)};
+ if($('marks').checked && p.expected_mm!==undefined){
+ add(s,'i','').style.left=p.expected_mm*100/p.width_mm+'%';
+ if(r.issues.some(x=>x.page===p.page&&x.code==='anchor.x'))add(s,'i','','actual').style.left=p.x_mm*100/p.width_mm+'%'}
+ add(f,'figcaption','第 '+p.page+' 页　'+p.width_mm+' × '+p.height_mm+' mm');
+ if(p.x_mm!==undefined){let d=add($('summary'),'div','第 '+p.page+' 页　','key');add(d,'b',p.x_mm+' mm');add(d,'small','　目标 '+p.expected_mm+' mm')}
+ }}
+$('prev').onclick=()=>show(cur-step);$('next').onclick=()=>show(cur+step);$('marks').onchange=()=>show(cur);
+$('json').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(r,(k,v)=>k==='thumbnail'?undefined:v,2)],{type:'application/json'}));a.download='review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')show(cur+step);if(e.key==='ArrowLeft')show(cur-step)});show(0)
+</script></body></html>

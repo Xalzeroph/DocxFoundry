@@ -1,0 +1,37 @@
+name: Build and verify
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.12.17"
+          enable-cache: true
+      - run: uv python install ${{ matrix.python }}
+      - run: uv sync --locked --extra agent --python ${{ matrix.python }}
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync docxfoundry doctor
+      - run: uv run --no-sync docxfoundry demo scratch
+      - run: uv run --no-sync docxfoundry apply scratch/input.docx -p scratch/policy.yaml -o scratch/ready.docx
+      - run: uv run --no-sync docxfoundry extract scratch/ready.docx -o scratch/extracted.json
+      - run: uv run --no-sync docxfoundry reference -p scratch/extracted.json -o scratch/reference.docx
+      - run: uv run --no-sync docxfoundry edit scratch/ready.docx --old Observation --new Observations --author Reviewer -o scratch/tracked.docx
+      - run: uv run --no-sync docxfoundry inspect scratch/tracked.docx
+      - run: uv build --no-sources

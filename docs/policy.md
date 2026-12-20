@@ -1,0 +1,55 @@
+# Policy reference
+
+Run `docxfoundry schema` for the complete machine-readable schema. YAML and JSON read and write the same model. All lengths inside layout objects are millimetres. Type sizes and fixed line spacing are points.
+
+```yaml
+schema_version: 1
+name: Lab booklet
+page_mm:
+  width: 210
+  height: 297
+  left: 25
+  right: 25
+  top: 30
+  bottom: 25
+  gutter: 10
+  binding: left
+headers:
+  odd: Lab notebook
+  even: School of Engineering
+  from_section: 2
+  from_page: 3
+  font: Times New Roman
+  east_asia: 宋体
+  size_pt: 9
+body_page: 5
+anchor: first
+folio: "-{n}-"
+tolerance_mm: 0.5
+styles:
+  Normal:
+    size_pt: 12
+    line_pt: 20
+    latin: Times New Roman
+    east_asia: 宋体
+evidence:
+  page_mm: Print specifications, page 2
+```
+
+This example assumes a cover section, running heads beginning on physical page 3, and a body with its first numbered page at physical page 5. It is not the demo's layout. Use `demo` to generate a matched pair.
+
+## Decide which evidence wins
+
+- `extract` reads section settings and explicit paragraph styles in use. It omits inherited and direct run formatting, and does not read pictures or interpret instructions. Compare the proposed settings with the printed guide. The `inspect` command lists candidate requirements and embedded images for that review.
+- Section and page indices start at one. `section_mm` maps a section number to its complete replacement page layout. For a mixed-layout PDF, set `page_sections` to physical start pages and section numbers, for example `{1: 1, 5: 2}`. Word mirroring is document-wide.
+- `left` fixes the origin at left + gutter. For `mirror`, the origin on even sheets is the right margin. Do not treat the alternating origin in a book as a fault. Top binding and right-to-left binding need manual handling.
+- A headers policy opts into overriding simple running headers, including their formatting. It uses a nested Word PAGE condition instead of Word's different-odd/even switch. Check page-number parity after section restarts. The renderer must support Word fields. Distinct first-page and rich stories may require manual review. Omit the policy to keep headers if no conflict exists.
+- `styles` changes named paragraph style definitions. Local overrides stay in place. Line spacing must be a fixed value when specified. The normal layout operation does not rewrite text.
+- `anchor: none` (default) skips horizontal text measurement. `first` compares the first body line; `leftmost` compares the leftmost body line. Use only with a matching document structure. Indented first lines, hanging bullets, centered titles, rotated pages and multiple columns may need a different check. Physical PDF page coordinates start at the page edge. Text outside the vertical margins is treated as a header or footer.
+- `folio` is a check, not an edit. It matches the footer text using `{n}` for consecutive body numbering. An omitted header or folio rule causes no check. Header and footer comparisons ignore whitespace. The PDF audit checks sheet size and enabled rules only. No OCR, arbitrary visual judgments or typeface verification are implied. A page without text is marked for manual review.
+
+## File boundaries
+
+Originals are never selected as destinations. A new file or directory name is required. The HTML contains embedded page images; do not share it more widely than the input. For an agent, grant a dedicated workspace containing only permitted material. A rooted MCP service limits path selection, not native process capabilities. Keep untrusted files away from Word and Quarto. They can process fields, linked material or project code.
+
+An output marked `pass` refers to the enabled rendered checks. A successful `apply` means the main text, math text, field instructions and counted object inventory survived the edit, not byte equality of every package part. Digitally signed or macro-enabled input is refused. Keep the original for proprietary Word extensions and confirm using the target editor.
