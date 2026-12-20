@@ -30,8 +30,13 @@ policy = click.option("--profile", "-p", type=source, required=True, help="YAML 
 dest = click.option("--out", "-o", type=target, required=True, help="New output path")
 
 
-def emit(value):
-    click.echo(json.dumps(value, ensure_ascii=False, default=str, indent=2))
+def emit(value, *, error=False):
+    # Windows pipes can use a legacy code page even when the terminal supports Unicode.
+    stream = sys.stderr if error else sys.stdout
+    escape = (stream.encoding or "").lower() not in {"utf-8", "utf8"}
+    click.echo(
+        json.dumps(value, ensure_ascii=escape, default=str, indent=None if error else 2), err=error
+    )
 
 
 @click.group(context_settings={"help_option_names": ["-h", "--help"]})
@@ -216,7 +221,5 @@ def main():
         ImportError,
         subprocess.CalledProcessError,
     ) as exc:
-        click.echo(
-            json.dumps({"error": type(exc).__name__, "detail": str(exc)}, ensure_ascii=False), err=True
-        )
+        emit({"error": type(exc).__name__, "detail": str(exc)}, error=True)
         sys.exit(1)
