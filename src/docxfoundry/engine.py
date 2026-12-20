@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from docx import Document
 from docx.enum.table import WD_TABLE_ALIGNMENT
 from docx.oxml.ns import qn
-from docx.shared import Pt
+from docx.shared import Pt, RGBColor
 
 from .document import apply_layout, content_signature, load_doc, plan, revision, xml
 from .profile import Profile
@@ -90,10 +90,20 @@ def _flow(doc):
                 val=15,
             )
         )
-    doc.styles["Normal"].paragraph_format.widow_control = True
+    normal = doc.styles["Normal"]
+    normal.paragraph_format.widow_control = True
+    normal.paragraph_format.line_spacing = 1.18
+    for style in doc.styles:
+        if style.name.startswith("Heading ") and style.name[8:].isdigit():
+            style.paragraph_format.keep_with_next = True
+            style.paragraph_format.keep_together = True
+            style.font.color.rgb = RGBColor.from_string("19324A")
+            style.paragraph_format.space_after = Pt(6)
+        elif style.style_id == "Compact":
+            style.paragraph_format.space_before = Pt(4)
+            style.paragraph_format.space_after = Pt(4)
     for p in doc.paragraphs:
-        if p.style and p.style.name.startswith("Heading "):
-            p.paragraph_format.keep_with_next = True
+        if p._p.xpath("./m:oMathPara"):
             p.paragraph_format.keep_together = True
     for table in doc.tables:
         table.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -102,6 +112,11 @@ def _flow(doc):
         if width is not None:
             width.set(qn("w:type"), "pct")
             width.set(qn("w:w"), "5000")
+        if prop.find(qn("w:tblBorders")) is None:
+            borders = xml("tblBorders")
+            for edge in ("top", "bottom"):
+                borders.append(xml(edge, val="single", sz=8, color="19324A"))
+            prop.insert_element_before(borders, "w:shd", "w:tblLayout", "w:tblCellMar", "w:tblLook")
         for row in table.rows:
             tr = row._tr.get_or_add_trPr()
             if tr.find(qn("w:cantSplit")) is None:
