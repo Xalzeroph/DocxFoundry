@@ -144,14 +144,29 @@ def patch_cmd(document, edits, expect, author, preview, out):
 @click.option("--language", default="eng", help="OCR languages, e.g. chi_sim+eng.")
 @click.option("--font", help="CJK font family for LaTeX.")
 @click.option("--tex", type=click.Choice(["xelatex", "tectonic"]), default="xelatex", show_default=True)
+@click.option(
+    "--from-section",
+    type=click.IntRange(min=1),
+    default=1,
+    help="Begin LaTeX output at this Word section.",
+)
 @click.option("--toc", is_flag=True, help="Generate a LaTeX table of contents.")
 @click.option("--expect", help="Require a specific input revision.")
 @dest
-def convert_cmd(document, mode, dpi, language, font, tex, toc, expect, out):
+def convert_cmd(document, mode, dpi, language, font, tex, toc, from_section, expect, out):
     """Convert between DOCX, PDF and Markdown with an explicit engine."""
     emit(
         convert(
-            document, out, mode, dpi=dpi, language=language, font=font, tex=tex, toc=toc, expected=expect
+            document,
+            out,
+            mode,
+            dpi=dpi,
+            language=language,
+            font=font,
+            tex=tex,
+            toc=toc,
+            from_section=from_section,
+            expected=expect,
         )
     )
 

@@ -126,6 +126,7 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
         font: str | None = None,
         toc: bool = False,
         tex: str = "xelatex",
+        from_section: int = 1,
     ) -> dict[str, object]:
         """Convert to a new file. Check conversion_modes first. Facsimile pages are images, text mode extracts editable lines."""
         if mode not in allowed:
@@ -140,6 +141,7 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
             font=font,
             toc=toc,
             tex=tex,
+            from_section=from_section,
         )
         result["document"] = output
         return result

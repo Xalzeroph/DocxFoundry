@@ -1,11 +1,14 @@
 """Explicit conversion engines. Layout preservation and semantic reflow have different contracts."""
 
+import base64
+import mimetypes
 import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import unquote
 from zipfile import ZipFile
 
 import pypdfium2 as pdfium
@@ -50,8 +53,28 @@ def _run(args, work, env=None):
     return diagnostic.splitlines()
 
 
+def _article_source(src: Path, work: Path, start: int) -> Path:
+    """Drop earlier complete sections only in a disposable typesetting copy."""
+    if start == 1:
+        return src
+    doc = load_doc(src)
+    body = doc.element.body
+    breaks = body.xpath("./w:p[w:pPr/w:sectPr]")
+    if start < 1 or start > len(breaks) + 1:
+        raise ValueError(f"Choose a starting section between 1 and {len(breaks) + 1}")
+    stop = breaks[start - 2]
+    for element in list(body):
+        body.remove(element)
+        if element is stop:
+            break
+    dest = work / "article.docx"
+    doc.save(str(dest))
+    return dest
+
+
 def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
     with ZipFile(src) as archive:
+        cached_toc = bool(re.search(rb">\s*TOC\s", archive.read("word/document.xml")))
         cjk = any(
             CJK.search(archive.read(n).decode("utf-8-sig"))
             for n in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml")
@@ -95,6 +118,7 @@ def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
         *pandoc(),
         "--from=docx",
         "--to=latex",
+        "--lua-filter=" + str(Path(__file__).resolve().parent / "assets" / "equations.lua"),
         "--standalone",
         "--sandbox",
         "--pdf-engine=" + tex,
@@ -130,8 +154,12 @@ def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
             if sys.platform == "darwin"
             else "Noto Serif CJK SC"
         )
-        args += ["-V", "CJKmainfont=" + family, "-V", "CJKoptions=AutoFakeBold=2.2"]
+        args += ["-V", "CJKmainfont=" + family, "-V", "CJKoptions=AutoFakeBold=1.4"]
     warnings = _run([*args, str(src), "-o", str(tmp)], tmp.parent, env)
+    if cached_toc:
+        warnings.append(
+            "Word contents fields may contain old page numbers. Start at the first body section and use --toc to regenerate the outline."
+        )
     missing = [x for x in warnings if "Missing character:" in x]
     if missing:
         raise ValueError(f"Missing glyphs in output. {sorted(set(missing))}")
@@ -165,6 +193,33 @@ def _export(src, tmp, mode, font, tex, toc):
     return dict(layout="native")
 
 
+def _markdown(src: Path, tmp: Path):
+    """Inline package media so moving the Markdown file does not break local images."""
+    warnings = _run(
+        [*pandoc(), "--sandbox", "-f", "docx", "-t", "gfm", "--wrap=none", str(src), "-o", str(tmp)],
+        tmp.parent,
+    )
+    with ZipFile(src) as archive:
+
+        def embed(match):
+            target = unquote(match["name"])
+            part = "word/" + target
+            try:
+                data = archive.read(part)
+            except KeyError:
+                warnings.append(f"Unresolved image: {target}")
+                return match[0]
+            mime = mimetypes.guess_type(target)[0] or "application/octet-stream"
+            encoded = base64.b64encode(data).decode("ascii")
+            return match["prefix"] + "data:" + mime + ";base64," + encoded
+
+        pattern = r'(?P<prefix><img\b[^>]*?\bsrc="|!\[[^\]\n]*\]\()(?P<name>media/[^")\n]+)'
+        text, count = re.subn(pattern, embed, tmp.read_text(encoding="utf8"))
+        if count:
+            tmp.write_text(text, encoding="utf8")
+    return warnings
+
+
 def convert(
     source: Path,
     dest: Path,
@@ -175,11 +230,14 @@ def convert(
     font: str | None = None,
     tex: str = "xelatex",
     toc: bool = False,
+    from_section: int = 1,
     expected: str | None = None,
 ) -> dict:
     src = source.resolve(strict=True)
     if mode not in ROUTES or ROUTES[mode] != (src.suffix.lower(), dest.suffix.lower()):
         raise ValueError(f"Choose a matching conversion from {ROUTES}")
+    if mode != "latex" and (from_section != 1 or toc or font is not None or tex != "xelatex"):
+        raise ValueError("Typesetting options require LaTeX mode")
     if dpi <= 0 or tex not in ("xelatex", "tectonic"):
         raise ValueError("Use a positive dpi and a supported LaTeX engine")
     if mode in {"word", "reflow"} and sys.platform != "win32":
@@ -192,27 +250,15 @@ def convert(
     result: dict[str, object] = dict(mode=mode, source_revision=version, document=str(dest))
     with output(dest.absolute(), dest.suffix.lower()) as tmp:
         if dest.suffix.lower() == ".pdf":
-            result.update(_export(src, tmp, mode, font, tex, toc))
+            manuscript = src
+            if mode == "latex":
+                manuscript = _article_source(src, tmp.parent, from_section)
+                result["from_section"] = from_section
+            result.update(_export(manuscript, tmp, mode, font, tex, toc))
             with PDF_LOCK, pdfium.PdfDocument(tmp) as pdf:
                 result["pages"] = len(pdf)
         elif mode == "markdown":
-            result["warnings"] = _run(
-                [
-                    *pandoc(),
-                    "--sandbox",
-                    "-f",
-                    "docx",
-                    "-t",
-                    "gfm",
-                    "--wrap=none",
-                    "--embed-resources",
-                    "--standalone",
-                    str(src),
-                    "-o",
-                    str(tmp),
-                ],
-                tmp.parent,
-            )
+            result["warnings"] = _markdown(src, tmp)
         else:
             if mode == "compose":
                 compile_source(src, tmp)

@@ -43,6 +43,10 @@ uv run docxfoundry convert paper.docx --mode latex --toc -o article.pdf
 uv run docxfoundry convert paper.docx --mode latex --tex tectonic --font "Noto Serif CJK SC" -o reading.pdf
 ~~~
 
+If the document has a separate title section followed by a cached Word contents section, inspect the section numbers before reflow. To omit sections 1 and 2 and create a fresh table of contents, add `--from-section 3 --toc`. This choice excludes all earlier content in the PDF. The original is unchanged.
+
+如果封面、原始目录、正文各自分节，可用 `--from-section 3 --toc` 仅保留第三节起的内容并重建目录。使用前请先确认分节位置。需要完整封面、题注目录及原始页码时，选择 Word 原生导出。
+
 The A4 article uses 11 pt text, 25 mm side margins, 26 mm top and 27 mm bottom margins, and a 1.18 line stretch. Pandoc maps supported Word equations to mathematical notation. Complex embedded objects, existing TOCs and section layouts can change. Only request `--toc` if another contents list is needed. A first Tectonic build may download TeX packages.
 
 Chinese text uses xeCJK with a system font. Windows defaults to SimSun, macOS to Songti SC and Linux to Noto Serif CJK SC. Choose a font covering the source language. For [TinyTeX](https://github.com/rstudio/tinytex-releases) start with TinyTeX-1. If the document uses underlining, complex tables and mixed scripts, install the corresponding TeX packages. The exact dependencies also depend on the Pandoc template.
