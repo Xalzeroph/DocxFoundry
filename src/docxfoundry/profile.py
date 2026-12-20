@@ -1,6 +1,7 @@
 """Shared, unit-explicit layout policy for templates, editors and rendered pages."""
 
 import json
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -81,6 +82,11 @@ class Profile(Model):
         if self.folio is not None and "{n}" not in self.folio:
             raise ValueError("Use {n} in the page number pattern")
         return self
+
+    @property
+    def revision(self) -> str:
+        serialized = json.dumps(self.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+        return sha256(serialized.encode()).hexdigest()
 
     def layout(self, section: int) -> Layout:
         return self.section_mm.get(section, self.page_mm)

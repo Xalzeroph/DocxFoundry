@@ -29,6 +29,7 @@ jobs:
       - run: uv sync --locked --extra agent --python ${{ matrix.python }}
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync ty check src
       - run: uv run --no-sync docxfoundry doctor
       - run: uv run --no-sync docxfoundry demo scratch
       - run: uv run --no-sync docxfoundry apply scratch/input.docx -p scratch/policy.yaml -o scratch/ready.docx
@@ -36,4 +37,14 @@ jobs:
       - run: uv run --no-sync docxfoundry reference -p scratch/extracted.json -o scratch/reference.docx
       - run: uv run --no-sync docxfoundry edit scratch/ready.docx --old Observation --new Observations --author Reviewer -o scratch/tracked.docx
       - run: uv run --no-sync docxfoundry inspect scratch/tracked.docx
+      - run: uv run --no-sync docxfoundry read scratch/input.docx --query "Batch 1.1"
+      - name: Apply a revision and comment
+        shell: bash
+        run: |
+          revision=$(uv run --no-sync docxfoundry read scratch/input.docx --limit 1 | uv run --no-sync python -c 'import json,sys;print(json.load(sys.stdin)["revision"])')
+          uv run --no-sync docxfoundry patch scratch/input.docx --edits examples/review.json --author Reviewer --expect "$revision" -o scratch/reviewed.docx
+          uv run --no-sync docxfoundry inspect scratch/reviewed.docx
+      - run: uv run --no-sync docxfoundry render examples/sampling.pdf --page 1 -o scratch/page.png
+      - run: uv run --no-sync docxfoundry convert examples/sampling.pdf --mode text -o scratch/extracted.docx
+      - run: uv run --no-sync docxfoundry convert examples/sampling.pdf --mode facsimile -o scratch/pages.docx
       - run: uv build --no-sources

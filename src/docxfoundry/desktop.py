@@ -9,7 +9,7 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
-from . import Profile, audit, extract, finalize, format_doc, inspect, plan
+from . import Profile, audit, convert, extract, finalize, format_doc, inspect, plan
 from .policy_editor import configure
 from .review import save
 
@@ -17,8 +17,8 @@ from .review import save
 def launch():
     root = tk.Tk()
     root.title("DocxFoundry  /  Word 文档工坊")
-    root.geometry("850x675")
-    root.minsize(700, 570)
+    root.geometry("950x735")
+    root.minsize(830, 630)
     root.configure(bg="#f0f3f6")
     style = ttk.Style(root)
     style.theme_use("clam")
@@ -60,7 +60,7 @@ def launch():
             var.set(value)
 
     for i, (name, var, ext) in enumerate(
-        [("文稿或成品", source, "*.docx *.pdf"), ("排版规范", config, "*.yaml *.yml *.json")]
+        [("文稿或成品", source, "*.docx *.pdf *.md"), ("排版规范", config, "*.yaml *.yml *.json")]
     ):
         ttk.Label(frame, text=name).grid(row=i, column=0, sticky="w")
         ttk.Entry(frame, textvariable=var, font=("Segoe UI", 10)).grid(
@@ -97,6 +97,34 @@ def launch():
         except Exception as exc:
             status.set("操作未完成　" + str(exc)[:160])
 
+    conversions = {
+        "Word → PDF · LaTeX 学术重排": "latex",
+        "Word → PDF · LibreOffice": "office",
+        "PDF → Word · 还原表格与版面": "layout",
+        "PDF → Word · 可编辑文字": "text",
+        "PDF → Word · 原页图像": "facsimile",
+        "PDF → Word · OCR 识别": "ocr",
+        "Word → Markdown": "markdown",
+        "Markdown → Word": "compose",
+    }
+    if os.name == "nt":
+        conversions = {
+            "Word → PDF · 原生版式": "word",
+            "PDF → Word · Word 重排": "reflow",
+            **conversions,
+        }
+    from .conversion import ROUTES
+
+    actions = ttk.Frame(frame)
+    actions.grid(row=4, column=0, columnspan=3, sticky="ew")
+    choice = ttk.Combobox(actions, values=list(conversions), state="readonly", width=38)
+    choice.current(0)
+    choice.pack(side="left")
+    ttk.Button(actions, text="转换另存", command=lambda: work("转换")).pack(side="left", padx=8)
+    ttk.Label(actions, text="OCR 语言").pack(side="left")
+    language = tk.StringVar(value="eng")
+    ttk.Entry(actions, textvariable=language, width=14).pack(side="left", padx=8)
+
     def work(action):
         nonlocal busy
         if busy:
@@ -106,10 +134,18 @@ def launch():
             status.set("请先选择输入文件。")
             return
         prof = Path(config.get())
-        if action not in ("检查文稿", "提取规范") and not prof.is_file():
+        mode = conversions[choice.get()]
+        lang = language.get()
+        if action not in ("检查文稿", "提取规范", "转换") and not prof.is_file():
             status.set("请选择已核对的排版规范。")
             return
         ext = {"提取规范": ".yaml", "排版另存": ".docx", "检查 PDF": ".html"}
+        if action == "转换":
+            suffix, target = ROUTES[mode]
+            if src.suffix.lower() != suffix:
+                status.set("当前转换需要 " + suffix + " 文件。")
+                return
+            ext[action] = target
         dest = None
         if action in ext:
             value = filedialog.asksaveasfilename(
@@ -131,6 +167,8 @@ def launch():
                 return plan(src, Profile.load(prof)), None
             if dest is None:
                 raise ValueError("Choose a new destination")
+            if action == "转换":
+                return convert(src, dest, mode, language=lang), dest
             if action == "提取规范":
                 rule = extract(src)
                 rule.dump(dest)

@@ -1,12 +1,22 @@
 """DocxFoundry public API."""
 
-from .document import extract, inspect, plan
-from .engine import compile_source, demo, edit, finalize, format_doc, reference
+from .conversion import capabilities, convert
+from .document import extract, inspect, plan, read_blocks
+from .editing import Edit, edit, patch
+from .engine import compile_source, demo, finalize, format_doc, reference
 from .pages import audit
+from .pdf_import import read_pdf, render_page
 from .profile import Profile
 
 __all__ = [
     "Profile",
+    "convert",
+    "capabilities",
+    "read_pdf",
+    "render_page",
+    "Edit",
+    "patch",
+    "read_blocks",
     "audit",
     "compile_source",
     "demo",

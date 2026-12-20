@@ -1,7 +1,6 @@
 """One command surface for humans, agents and unattended jobs."""
 
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,18 +10,26 @@ import click
 from yaml import YAMLError
 
 from . import (
+    Edit,
     Profile,
     audit,
+    capabilities,
     compile_source,
+    convert,
     demo,
     edit,
     extract,
     finalize,
     format_doc,
     inspect,
+    patch,
     plan,
+    read_blocks,
+    read_pdf,
     reference,
+    render_page,
 )
+from .conversion import ROUTES
 
 source = click.Path(exists=True, dir_okay=False, path_type=Path)
 target = click.Path(path_type=Path)
@@ -53,9 +60,7 @@ def doctor_cmd():
     emit(
         dict(
             python=sys.version.split()[0],
-            platform=sys.platform,
-            quarto=shutil.which("quarto"),
-            pandoc=shutil.which("pandoc"),
+            **capabilities(),
             com_bridge=bool(find_spec("win32com")),
             mcp=bool(find_spec("mcp")),
             desktop=bool(find_spec("tkinter")),
@@ -76,6 +81,79 @@ def demo_cmd(folder):
 def inspect_cmd(document):
     """Inventory editable objects, sections, heading paths and rule candidates."""
     emit(inspect(document))
+
+
+@cli.command("read")
+@click.argument("document", type=source)
+@click.option("--query", default="", help="Case-sensitive substring.")
+@click.option(
+    "--cursor", type=click.IntRange(min=0), help="Zero-based DOCX paragraph or one-based PDF page."
+)
+@click.option("--limit", type=click.IntRange(min=1))
+def read_cmd(document, query, cursor, limit):
+    """Find paragraphs and table cells, or read a window of PDF pages."""
+    if document.suffix.lower() == ".pdf":
+        emit(read_pdf(document, 1 if cursor is None else cursor, limit or 1, query))
+    else:
+        emit(read_blocks(document, query, cursor or 0, limit or 20))
+
+
+@cli.command("render")
+@click.argument("document", type=source)
+@click.option("--page", type=click.IntRange(min=1), default=1)
+@click.option("--dpi", type=click.IntRange(min=1), default=144)
+@dest
+def render_cmd(document, page, dpi, out):
+    """Render a physical PDF page to PNG."""
+    from .engine import output
+
+    with output(out, ".png") as tmp:
+        tmp.write_bytes(render_page(document, page, dpi))
+    emit({"page": page, "image": out})
+
+
+@cli.command("patch")
+@click.argument("document", type=source)
+@click.option(
+    "--edits",
+    type=click.File("r", encoding="utf-8-sig"),
+    required=True,
+    help="JSON array, or - for stdin.",
+)
+@click.option("--expect", required=True, help="Source revision from read.")
+@click.option("--author", help="Record native revisions and comments.")
+@click.option("--preview", is_flag=True, help="Prepare changes without writing.")
+@dest
+def patch_cmd(document, edits, expect, author, preview, out):
+    """Apply one revision-bound batch. Positions refer to the original text."""
+    from pydantic import TypeAdapter
+
+    changes = TypeAdapter(list[Edit]).validate_json(edits.read())
+    emit(patch(document, out, changes, expect, author, preview=preview))
+
+
+@cli.command("convert")
+@click.argument("document", type=source)
+@click.option(
+    "--mode",
+    type=click.Choice(list(ROUTES)),
+    required=True,
+    help="Run doctor to list source and target formats.",
+)
+@click.option("--dpi", type=click.IntRange(min=1), default=200, show_default=True)
+@click.option("--language", default="eng", help="OCR languages, e.g. chi_sim+eng.")
+@click.option("--font", help="CJK font family for LaTeX.")
+@click.option("--tex", type=click.Choice(["xelatex", "tectonic"]), default="xelatex", show_default=True)
+@click.option("--toc", is_flag=True, help="Generate a LaTeX table of contents.")
+@click.option("--expect", help="Require a specific input revision.")
+@dest
+def convert_cmd(document, mode, dpi, language, font, tex, toc, expect, out):
+    """Convert between DOCX, PDF and Markdown with an explicit engine."""
+    emit(
+        convert(
+            document, out, mode, dpi=dpi, language=language, font=font, tex=tex, toc=toc, expected=expect
+        )
+    )
 
 
 @cli.command("extract")
@@ -113,15 +191,14 @@ def apply_cmd(document, profile, out, expect):
 
 @cli.command("edit")
 @click.argument("document", type=source)
-@click.option("--old", required=True, help="Unique phrase in one plain text run.")
+@click.option("--old", required=True, help="A unique phrase, including across adjacent text runs.")
 @click.option("--new", required=True)
 @click.option("--author", help="Record a native tracked change with this author.")
 @click.option("--expect", help="Require a specific revision.")
 @dest
 def edit_cmd(document, old, new, author, expect, out):
     """Replace one unambiguous body phrase, optionally as a Word revision."""
-    edit(document, out, old, new, author, expect)
-    emit({"document": out, "tracked": bool(author)})
+    emit(edit(document, out, old, new, author, expect))
 
 
 @cli.command("reference")
@@ -195,11 +272,17 @@ def desktop_cmd():
 
 @cli.command("mcp")
 @click.option("--root", type=click.Path(file_okay=False, exists=True, path_type=Path), required=True)
-def mcp_cmd(root):
+@click.option(
+    "--allow-conversion",
+    multiple=True,
+    type=click.Choice(list(ROUTES)),
+    help="Opt into a trusted conversion engine. Repeat to enable multiple.",
+)
+def mcp_cmd(root, allow_conversion):
     """Run a workspace-scoped MCP server over stdio. Install the agent extra."""
     from .agent import serve
 
-    serve(root)
+    serve(root, allow_conversion)
 
 
 def main():

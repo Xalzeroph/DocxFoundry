@@ -1,7 +1,8 @@
 """Inspect OOXML without a round-trip through Markdown. Modify only selected properties."""
 
 from collections import Counter
-from copy import deepcopy
+from collections.abc import Iterator
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
@@ -10,6 +11,7 @@ from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
+from docx.text.paragraph import Paragraph
 
 from .profile import Layout, Profile, Typography
 
@@ -108,16 +110,86 @@ def objects(doc) -> dict:
     }
 
 
+@dataclass(slots=True)
+class Block:
+    index: int
+    paragraph: Paragraph
+    table: bool
+    protected: bool
+
+    @property
+    def text(self):
+        if not self.protected:
+            return self.paragraph.text
+        # Read the proposed wording of revisions even though python-docx skips w:ins.
+        parts = self.paragraph._p.xpath(".//w:t[not(ancestor::w:del)] | .//m:t | .//w:tab | .//w:br")
+        return "".join(
+            "\t" if n.tag == qn("w:tab") else "\n" if n.tag == qn("w:br") else n.text or ""
+            for n in parts
+        )
+
+
+def blocks(doc) -> Iterator[Block]:
+    # Traverse OOXML once, including nested tables without duplicate merged cells.
+    depth = 0
+    for index, node in enumerate(doc.element.body.xpath(".//w:p[not(ancestor::w:p)]")):
+        fields = node.xpath(".//w:fldChar/@w:fldCharType")
+        protected = bool(
+            depth
+            or fields
+            or node.xpath(
+                "ancestor::w:sdt | ancestor::w:ins | ancestor::w:del | .//w:sdt | .//w:ins | .//w:del | .//w:fldSimple | .//w:instrText | .//w:hyperlink | .//m:oMath | .//w:commentReference"
+            )
+        )
+        depth = max(0, depth + fields.count("begin") - fields.count("end"))
+        yield Block(index, Paragraph(node, doc), bool(node.xpath("ancestor::w:tc")), protected)
+
+
+def read_blocks(path: Path, query: str = "", cursor: int = 0, limit: int = 20) -> dict:
+    """Return a bounded page of matches in document order, with absolute paragraph indices."""
+    if cursor < 0 or limit < 1:
+        raise ValueError("Use a nonnegative cursor and a positive limit")
+    version = revision(path)
+    results = []
+    next_cursor = None
+    for b in blocks(load_doc(path)):
+        if b.index < cursor:
+            continue
+        text = b.text
+        if query not in text:
+            continue
+        if len(results) == limit:
+            next_cursor = b.index
+            break
+        style = b.paragraph.style
+        results.append(
+            dict(
+                paragraph=b.index,
+                text=text,
+                style=style.name if style else None,
+                table=b.table,
+                protected=b.protected,
+            )
+        )
+    if version != revision(path):
+        raise ValueError("Document changed while reading")
+    return dict(revision=version, blocks=results, next_cursor=next_cursor)
+
+
 def inspect(path: Path) -> dict:
     doc = load_doc(path)
     heads = []
     evidence = []
-    for i, p in enumerate(doc.paragraphs):
+    total = 0
+    for block in blocks(doc):
+        total += 1
+        i, p = block.index, block.paragraph
         name = p.style.name if p.style else ""
+        text = block.text
         if name.startswith("Heading ") or p._p.xpath("./w:pPr/w:outlineLvl"):
-            heads.append({"index": i, "style": name, "text": p.text[:160]})
+            heads.append({"index": i, "style": name, "text": text[:160]})
         if any(
-            k in p.text.lower()
+            k in text.lower()
             for k in (
                 "装订",
                 "页边距",
@@ -130,11 +202,11 @@ def inspect(path: Path) -> dict:
                 "line spacing",
             )
         ):
-            evidence.append({"index": i, "text": p.text[:250]})
+            evidence.append({"index": i, "text": text[:250]})
     return dict(
         revision=revision(path),
         objects=objects(doc),
-        paragraphs=len(doc.paragraphs),
+        paragraphs=total,
         sections=[layout_of(doc, s).model_dump() for s in doc.sections],
         odd_even=doc.settings.odd_and_even_pages_header_footer,
         outline=heads,
@@ -172,7 +244,13 @@ def plan(path: Path, policy: Profile) -> dict:
         actual = style_of(doc.styles[name]).model_dump()
         for key, new in typo.model_dump(exclude_none=True).items():
             change("style:" + name, key, actual[key], new)
-    return dict(revision=revision(path), changes=changes, objects=objects(doc), evidence=policy.evidence)
+    return dict(
+        revision=revision(path),
+        profile_revision=policy.revision,
+        changes=changes,
+        objects=objects(doc),
+        evidence=policy.evidence,
+    )
 
 
 def xml(tag, **attrs):
@@ -343,50 +421,3 @@ def content_signature(doc):
     for x in doc._element.xpath(".//w:t | .//m:t | .//w:instrText | .//w:delText"):
         h.update(x.tag.encode() + b"\x00" + (x.text or "").encode() + b"\x00")
     return h.digest(), objects(doc)
-
-
-def replace_text(doc, old: str, new: str, author: str | None):
-    if not old or any(c in old + new for c in "\t\r\n"):
-        raise ValueError("Expected nonempty search and single-line text")
-    paragraphs = list(doc.paragraphs)
-    matches = [p for p in paragraphs if old in p.text]
-    if len(matches) != 1 or matches[0].text.count(old) != 1:
-        raise ValueError("Require one unique match in a body paragraph")
-    p = matches[0]
-    runs = [r for r in p.runs if old in r.text]
-    if (
-        len(runs) != 1
-        or len(runs[0]._r.findall(qn("w:t"))) != 1
-        or p._p.xpath(".//w:fldChar | .//w:instrText | .//w:ins | .//w:del")
-    ):
-        raise ValueError("Match crosses runs or fields; use a smaller plain-text anchor")
-    run = runs[0]._r
-    if any(c.tag not in (qn("w:rPr"), qn("w:t")) for c in run):
-        raise ValueError("Run contains non-text objects")
-    before, _, after = runs[0].text.partition(old)
-
-    def part(value, deleted=False):
-        clone = deepcopy(run)
-        t = clone.find(qn("w:t"))
-        t.set(qn("xml:space"), "preserve")
-        if deleted:
-            t.tag = qn("w:delText")
-        t.text = value
-        return clone
-
-    if author:
-        used = doc._element.xpath(".//@w:id")
-        rid = 1 + max((int(i) for i in used if i.isdecimal()), default=0)
-        if before:
-            run.addprevious(part(before))
-        for k, text in [("del", old), ("ins", new)]:
-            if text:
-                change = xml(k, id=rid, author=author)
-                rid += 1
-                change.append(part(text, k == "del"))
-                run.addprevious(change)
-        if after:
-            run.addprevious(part(after))
-        run.getparent().remove(run)
-    else:
-        run.getparent().replace(run, part(before + new + after))

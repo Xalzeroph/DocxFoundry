@@ -1,115 +1,97 @@
-# DocxFoundry
+<p align="center"><img src="docs/art/cover.svg" alt="DocxFoundry — editable Word documents and layout review" width="100%"></p>
 
-**Review Word documents against the page your reader will see.**
+<p align="center">
+  <a href="README.md"><b>English</b></a>　·　<a href="README.zh-CN.md"><b>简体中文</b></a>
+</p>
 
-[中文使用指南](docs/zh.md) · [Profile reference](docs/policy.md) · [Agent guide](skills/docxfoundry/SKILL.md) · [Contributing](CONTRIBUTING.md)
+<p align="center">
+  <a href="https://github.com/Xalzeroph/DocxFoundry/actions/workflows/ci.yml"><img alt="Build and verify" src="https://github.com/Xalzeroph/DocxFoundry/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="pyproject.toml"><img alt="Python 3.12 to 3.14" src="https://img.shields.io/badge/Python-3.12%E2%80%933.14-285981?logo=python&amp;logoColor=white"></a>
+  <a href="uv.lock"><img alt="uv lock" src="https://img.shields.io/badge/uv-locked-513d77?logo=uv&amp;logoColor=white"></a>
+  <a href="docs/agents.md"><img alt="MCP stdio" src="https://img.shields.io/badge/MCP-stdio-096b66?logo=modelcontextprotocol&amp;logoColor=white"></a>
+  <a href="docs/conversion.md"><img alt="LaTeX" src="https://img.shields.io/badge/LaTeX-XeTeX-205451?logo=latex&amp;logoColor=white"></a>
+</p>
 
-在 Windows 上安装 [uv](https://docs.astral.sh/uv/) 后，双击 [start.cmd](start.cmd) 打开工作台。可先用示例文档体验双页对照，再导入自己的 Word 文档。
+<p align="center"><strong>Style a manuscript, review native Word changes and check the exported page.</strong><br>
+Word 排版、原生修订、LaTeX 重排与逐页复核</p>
 
-A report had a 10 mm gutter in every Word section. Its headings still moved 10 mm on alternate pages. When we fixed the binding, 15 running heads changed. DocxFoundry measures each condition separately in the exported PDF and keeps the Word document editable.
+<p align="center"><a href="docs/conversion.md">Conversion guide</a> · <a href="docs/agents.md">Agent setup</a> · <a href="docs/policy.md">Profile reference</a> · <a href="examples/sampling.pdf">Sample PDF</a></p>
 
-| What you need | Entry point |
-|---|---|
-| Inspect a report without writing code | Local desktop workbench and portable HTML page review |
-| Repair a layout | Named styles, section geometry and plain running heads from one YAML or JSON profile |
-| Change a sentence | Unique plain-text anchor, optional native Word revision, guarded source revision |
-| Ship DOCX and PDF | Desktop Word updates fields, reopens the saved document and renders the PDF |
-| Automate a project | Python API, CLI JSON, six workspace-scoped MCP tools and an agent skill |
+## <img src="docs/art/page.svg" width="22" alt=""> See where a page moved
 
-![Two synthetic Word pages aligned to the same 35 mm guide](docs/preview.png)
+A report had a 10 mm gutter in every section. Even pages still began 10 mm too far left. After fixing the gutter, the wrong running head appeared on 15 pages. DocxFoundry checks each rule in the final PDF, with measured positions and an offline page viewer.
 
-## Try it on a synthetic document
+[![Two pages aligned to a 35 mm guide in the Chinese desktop workflow](docs/preview.png)](docs/preview.png)
 
-Install [uv](https://docs.astral.sh/uv/), then run these commands in a fresh checkout. No model, account or API key is needed.
+## <img src="docs/art/start.svg" width="22" alt=""> Run the four-page demo
 
-```sh
+Install [uv](https://docs.astral.sh/uv/), clone this repository and run these commands from the checkout. On Windows you can also double-click [start.cmd](start.cmd). The desktop UI uses Chinese labels and needs Tk. The CLI works without a desktop.
+
+~~~sh
 uv sync --locked
 uv run docxfoundry doctor
 uv run docxfoundry demo scratch/example
 uv run docxfoundry desktop
-```
+~~~
 
-Open `scratch/example/input.docx` and `scratch/example/policy.yaml` in the desktop workbench. Preview the changes, then write to a new file. The desktop UI requires Tk. For the same job from a terminal:
+Choose `input.docx` and `policy.yaml` in `scratch/example`. Preview changes with **预览改动**, then save a separate copy with **排版另存**. To reproduce this in the terminal, run the first two commands below. The last step needs desktop Word on Windows.
 
-```sh
+~~~sh
 uv run docxfoundry plan scratch/example/input.docx -p scratch/example/policy.yaml
-uv run docxfoundry apply scratch/example/input.docx -p scratch/example/policy.yaml -o scratch/example/ready.docx
-uv run docxfoundry plan scratch/example/ready.docx -p scratch/example/policy.yaml
-```
+uv run docxfoundry apply scratch/example/input.docx -p scratch/example/policy.yaml -o scratch/ready.docx
+uv run docxfoundry publish scratch/ready.docx -p scratch/example/policy.yaml -o scratch/release
+~~~
 
-The second plan should have an empty changes list. A zero-change plan still needs a rendered check. On Windows with desktop Microsoft Word installed, run:
+Open `scratch/release/review.html` to inspect page pairs and export findings. For a PDF you already have, use `uv run docxfoundry audit report.pdf -p print.yaml --html review.html --summary`. The HTML contains page images. Keep it as private as the original file.
 
-```sh
-uv run docxfoundry publish scratch/example/ready.docx -p scratch/example/policy.yaml -o scratch/release
-```
+## <img src="docs/art/convert.svg" width="22" alt=""> Choose the output you need
 
-Open `scratch/release/review.html`. Click a page number to compare adjacent pages, toggle the measured guides or export the findings as JSON. The report embeds images locally. Treat it as a copy of the source document.
+| Goal | Mode | What survives |
+|---|---|---|
+| Print a Word template | `word` or `office` | Layout from Microsoft Word or LibreOffice, respectively |
+| Typeset a paper | `latex` | Text, supported equations and tables in a new LaTeX layout |
+| Rebuild an editable PDF | `layout` or `reflow` | Paragraphs and tables inferred by pdf2docx or Word PDF Reflow |
+| Read a scan | `ocr` | Recognized text with page breaks |
+| Keep a page image | `facsimile` | One image per page, without editable text |
+| Extract text or exchange Markdown | `text`, `markdown`, `compose` | Extracted lines or document structure |
 
-On any supported host with an existing text PDF:
+[Install the selected engine](docs/conversion.md) before running this example. The [sample PDF](examples/sampling.pdf) was compiled from the [bilingual source](examples/sampling.md) through Word and LaTeX. Page breaks change during reflow. Keep the original DOCX when you need native equations, comments or fields.
 
-```sh
-uv run docxfoundry audit report.pdf -p print.yaml --html review.html --summary
-```
+~~~sh
+uv run docxfoundry convert examples/sampling.md --mode compose -o scratch/sampling.docx
+uv run docxfoundry convert scratch/sampling.docx --mode latex -o scratch/typeset.pdf
+uv run docxfoundry convert scratch/typeset.pdf --mode layout -o scratch/recovered.docx
+~~~
 
-The CLI returns 0 on success and 2 for audit findings or unmeasurable pages. An invalid invocation also returns 2. Check the JSON status. Other operational failures return a nonzero code. Output files must be new.
+<details><summary>View the typeset paper</summary>
 
-## Start from a template
+<img src="docs/art/academic.png" alt="Chinese and English typesetting, mathematical equation and data table" width="560">
 
-```sh
-uv run docxfoundry inspect template.docx
-uv run docxfoundry extract template.docx -o observed.yaml
-# Read the specification and revise the inferred settings before applying them.
-uv run docxfoundry reference -p observed.yaml -o styles.docx
-uv run docxfoundry compile chapter.md --reference-doc styles.docx -o body.docx
-uv run docxfoundry publish template.docx --bookmark Body --insert body.docx -o filled
-```
+</details>
 
-Markdown requires Pandoc or Quarto on PATH. For a trusted single-file Quarto project, provide a .qmd input. Inserting into an explicit bookmark requires Word. For existing drafts, `apply` works on the DOCX package directly. The observed settings of a template may disagree with its written instructions or screenshots. Keep the decisions in the profile's evidence map.
+## <img src="docs/art/agent.svg" width="22" alt=""> Give an agent one concrete edit
 
-## Edit with a reviewer
+Search inside table cells, target one occurrence, and submit several changes against the same source revision. [This example](examples/review.json) edits a heading and comments on a specimen label. Replace `REVISION` with the value returned by `read`. Remove `--preview` to write the document.
 
-```sh
-uv run docxfoundry edit scratch/example/input.docx --old Observation --new Observations --author Reviewer -o scratch/suggestion.docx
-```
+~~~sh
+uv run docxfoundry read scratch/example/input.docx --query "Batch 1.1"
+uv run docxfoundry patch scratch/example/input.docx --edits examples/review.json --author Reviewer --expect REVISION -o scratch/reviewed.docx --preview
+~~~
 
-Accept or reject the change in Word. Text editing is deliberately scoped to one occurrence in one plain body run. For concurrent work, pass the revision returned by `plan` as `--expect` to `apply` or `edit`.
+The [MCP guide](docs/agents.md) covers all 12 tools. A client can request a single page image, inspect only matching paragraphs, or receive audit exceptions. External conversion programs require explicit opt-in.
 
-## Integrate
+## <img src="docs/art/book.svg" width="22" alt=""> Integrate and contribute
 
-```python
+~~~python
 from pathlib import Path
-from docxfoundry import Profile, audit, plan, format_doc
+from docxfoundry import Profile, format_doc, plan
 
-source = Path("report.docx")
-profile = Profile.load(Path("print.yaml"))
+source = Path("scratch/example/input.docx")
+profile = Profile.load(Path("scratch/example/policy.yaml"))
 proposal = plan(source, profile)
-format_doc(source, profile, Path("revised.docx"), expected=proposal["revision"])
-# Use a PDF rendered from the file you intend to review.
-print(audit(Path("revised.pdf"), profile)["issues"])
-```
+format_doc(source, profile, Path("scratch/formatted.docx"), expected=proposal["revision"])
+~~~
 
-For a local MCP client, start a stdio server with an explicit workspace. Use absolute paths and a dedicated project directory. Install the extra once with `uv sync --locked --extra agent`.
+[CLI and Python recipes](docs/recipes.md) · [Scope and comparison](docs/scope.md) · [Contributing](CONTRIBUTING.md)
 
-```json
-{
-  "mcpServers": {
-    "docxfoundry": {
-      "command": "uv",
-      "args": ["run", "--directory", "/path/to/DocxFoundry", "--frozen", "--extra", "agent", "docxfoundry", "mcp", "--root", "/path/to/manuscript"]
-    }
-  }
-}
-```
-
-The server supports `inspect_docx`, `extract_profile`, `plan_format`, `apply_format`, `track_edit` and `audit_pdf`. It has no subprocess, compiler or Office automation endpoint. It returns selected document text to the calling client. Review the client's data policy before connecting private material.
-
-## Boundaries
-
-- PDF checks cover paper size and configured horizontal anchors, running heads and page labels. Scanned pages need visual review. Full typography, OCR, floating object overlap and aesthetic quality are outside the current audit.
-- `publish` needs an interactive Windows session and trusted files. Desktop Word determines the final layout. PDFium reads that result. A different renderer can paginate differently.
-- Only explicitly configured properties are in scope. Test header changes on a copy when numbering restarts, especially if the displayed and physical parity differ.
-- Review the [policy semantics](docs/policy.md) before using a new template. Keep real documents outside the source repository.
-
-## Implementation
-
-Python 3.12–3.14, uv, python-docx, lxml, PDFium through pypdfium2, Pillow, Pydantic, Click and optional MCP / Windows COM. Reusable policy and document operations are shared across clients. Pandoc, Quarto and Microsoft Word remain separate installations. The synthetic demo is generated locally.
+Checks cover configured paper dimensions, running heads, folios and horizontal anchors. Image-only pages and complex floating layouts need visual review. Run Word, TeX, Quarto and other external converters only on trusted material.

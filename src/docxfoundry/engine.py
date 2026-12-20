@@ -11,8 +11,9 @@ from tempfile import TemporaryDirectory
 from docx import Document
 from docx.shared import Pt
 
-from .document import apply_layout, content_signature, load_doc, plan, replace_text, revision
+from .document import apply_layout, content_signature, load_doc, plan, revision
 from .profile import Profile
+from .tools import pandoc, require
 
 
 @contextmanager
@@ -56,20 +57,6 @@ def format_doc(path: Path, profile: Profile, dest: Path, expected: str | None = 
     return report
 
 
-def edit(
-    path: Path, dest: Path, old: str, new: str, author: str | None = None, expected: str | None = None
-):
-    initial = revision(path)
-    if expected and initial != expected:
-        raise ValueError("Stale document revision")
-    doc = load_doc(path)
-    replace_text(doc, old, new, author)
-    with output(dest, ".docx") as tmp:
-        doc.save(str(tmp))
-        if revision(path) != initial:
-            raise ValueError("Document changed during edit")
-
-
 def reference(profile: Profile, dest: Path, template: Path | None = None):
     doc = load_doc(template) if template else Document()
     if not template:
@@ -89,7 +76,7 @@ def compile_source(source: Path, dest: Path, ref: Path | None = None):
     with output(dest, ".docx") as tmp:
         if source.suffix.lower() == ".qmd":
             args = [
-                "quarto",
+                require("quarto"),
                 "render",
                 str(source.resolve()),
                 "--to",
@@ -105,7 +92,7 @@ def compile_source(source: Path, dest: Path, ref: Path | None = None):
             subprocess.run(args, cwd=source.resolve().parent, check=True)
             shutil.move(candidate, tmp)
         else:
-            args = ["pandoc"] if shutil.which("pandoc") else ["quarto", "pandoc"]
+            args = pandoc()
             if ref:
                 args += ["--reference-doc", str(ref.resolve())]
             subprocess.run(
