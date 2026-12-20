@@ -20,7 +20,18 @@
 
 一份实验报告的每一节都设了 10 mm 装订线，偶数页的正文却比奇数页向左偏了 10 mm。修好装订线后，又有 15 页出现了错误的页眉。DocxFoundry 分别读取 Word 设置和最终 PDF 坐标，把偏差标到具体页面。
 
-[![离线双页复核，左右页正文起点均为 35.02 mm](docs/preview.png)](docs/preview.png)
+下面的公开样稿把偏移缩小到 5 mm。第 2 页正文从 20 mm 移到规范要求的 25 mm。点“已消除的偏差”下的条目，就能并排看见修改前后的同一页。
+
+[![前后对照，第 2 页的正文起点从 20 mm 移到 25 mm](docs/review-zh.jpg)](docs/review-zh.jpg)
+
+安装 [uv](https://docs.astral.sh/uv/) 后，在仓库根目录运行下列命令，打开 `scratch/compare.html` 即可复核，无需安装 Word。
+
+~~~sh
+uv sync --locked
+uv run docxfoundry audit examples/signal-notes.pdf -p examples/signal.yaml --baseline examples/signal-notes-draft.pdf --html scratch/compare.html --summary
+~~~
+
+按 **G** 切换参考线，按 **F** 进入专注模式。离线报告内嵌两个版本的页面图像，分享时注意原稿的保密范围。
 
 ## <img src="docs/art/start.svg" width="22" alt=""> 第一次使用
 
@@ -30,10 +41,10 @@
 uv sync --locked
 uv run docxfoundry doctor
 uv run docxfoundry demo scratch/example
-uv run docxfoundry desktop
+uv run docxfoundry desktop --lang zh
 ~~~
 
-选择 `scratch/example` 下的 `input.docx` 和 `policy.yaml`，依次点击 **预览改动**、**排版另存**。用自己的模板时，可以先提取规范，再与原文、截图和打印要求核对。下面前两行完成排版，最后一行调用 Windows 桌面版 Word 更新域、重新打开文件并导出。
+选择 `scratch/example` 下的 `input.docx` 和 `policy.yaml`，进入 **排版**，依次点击 **预览改动**、**排版另存**。用自己的模板时，可以先提取规范，再与原文、截图和打印要求核对。下面前两行完成排版，最后一行调用 Windows 桌面版 Word 更新域、重新打开文件并导出。
 
 ~~~sh
 uv run docxfoundry plan scratch/example/input.docx -p scratch/example/policy.yaml
@@ -94,3 +105,7 @@ format_doc(source, profile, Path("scratch/formatted.docx"), expected=proposal["r
 [规范字段](docs/policy.md) · [命令示例](docs/recipes.md) · [竞品能力对照](docs/scope.md) · [参与开发](CONTRIBUTING.md)
 
 自动检查覆盖纸张、页眉、页码和选定的水平起点。复杂浮动图、表格跨页效果与扫描件仍需目视复核。只向 Word、TeX、Quarto 等外部程序提供可信材料。
+
+用[英文样稿](examples/aliasing.md)在 Windows 上走完 Word、XeLaTeX 和 PDF 版面还原后，回转文件含两个表格，原生公式数为零。需要继续改公式时请保留原始 DOCX。
+
+[九个项目的源码对照与实现边界](docs/source-notes.md)

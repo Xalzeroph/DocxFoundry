@@ -236,16 +236,19 @@ def compile_cmd(file, reference_doc, out):
     emit({"document": out})
 
 
-def check_pdf(pdf, profile, html, summary):
-    report = audit(pdf, profile, images=bool(html))
+def check_pdf(pdf, profile, html, summary, baseline=None):
+    report = audit(pdf, profile, images=bool(html), baseline=baseline)
     if html:
         from .review import save
 
         save(report, html)
         for page in report["pages"]:
             page.pop("thumbnail", None)
+            page.get("baseline", {}).pop("thumbnail", None)
     if summary:
-        report["page_count"] = len(report.pop("pages"))
+        from .pages import summary as summarize
+
+        report = summarize(report)
     emit(report)
     if report["status"] != "pass":
         raise click.exceptions.Exit(2)
@@ -256,9 +259,10 @@ def check_pdf(pdf, profile, html, summary):
 @policy
 @click.option("--html", type=target, help="Self-contained report including page images.")
 @click.option("--summary", is_flag=True, help="Only return exceptions and totals.")
-def audit_cmd(pdf, profile, html, summary):
+@click.option("--baseline", type=source, help="Compare the same physical pages in an earlier PDF.")
+def audit_cmd(pdf, profile, html, summary, baseline):
     """Measure actual PDF coordinates, headers and visible folios. Issues exit 2."""
-    check_pdf(pdf, Profile.load(profile), html, summary)
+    check_pdf(pdf, Profile.load(profile), html, summary, baseline)
 
 
 @cli.command("publish")
@@ -278,11 +282,12 @@ def publish_cmd(document, insert, bookmark, profile, out):
 
 
 @cli.command("desktop")
-def desktop_cmd():
+@click.option("--lang", type=click.Choice(["en", "zh"]), help="Override the system language.")
+def desktop_cmd(lang):
     """Open the local desktop workbench."""
     from .desktop import launch
 
-    launch()
+    launch(lang)
 
 
 @cli.command("mcp")

@@ -17,6 +17,7 @@ from . import (
     read_pdf,
     render_page,
 )
+from .pages import summary
 
 
 def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
@@ -71,11 +72,10 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
         return result
 
     @service.tool()
-    def audit_pdf(document: str, profile: str) -> dict[str, object]:
+    def audit_pdf(document: str, profile: str, baseline: str | None = None) -> dict[str, object]:
         """Return measured page exceptions without images or the full document."""
-        report = audit(local(document, (".pdf",)), rules(profile))
-        report["page_count"] = len(report.pop("pages"))
-        return report
+        earlier = local(baseline, (".pdf",)) if baseline else None
+        return summary(audit(local(document, (".pdf",)), rules(profile), baseline=earlier))
 
     @service.tool()
     def read_docx(document: str, query: str = "", cursor: int = 0, limit: int = 20) -> dict[str, object]:

@@ -72,3 +72,11 @@ All operations address one snapshot. Overlapping edits and protected paragraphs 
 Text and page images sent to an MCP client may leave the machine according to that client's settings. No external conversion engine runs in the default server. It offers text extraction and page images. To enable a trusted engine, append a pair such as **--allow-conversion latex** for each mode. Run **doctor** to check installations separately. The workspace path check applies to file arguments. External programs have the permissions of your account and can read linked resources. Keep external conversion off for untrusted files.
 
 MCP 默认只启用文字提取与整页图像两种转换。可信工作区可按需追加 **--allow-conversion layout** 或 **--allow-conversion word**。外部转换器使用当前用户权限。不要将工作目录限制视为进程沙箱。检查发送给客户端的页面与文字是否适合共享。
+
+## What changed between exports? · 两次导出的差异
+
+Call `audit_pdf` with `{"document":"final.pdf","profile":"print.yaml","baseline":"draft.pdf"}`. Both PDFs use the same profile. Findings refer to one-based physical pages. The optional `comparison` contains resolved checks, counts of new and persistent issues, and lists of added and removed page numbers. Check `unmeasured` in both the report and the comparison. Pagination changes can move content across page numbers.
+
+For `patch_docx`, each item in `items` gives the source paragraph, table membership, action, text and a zero-based half-open range `[start, end)`. Offsets count Unicode code points. Keep this result as private as the source.
+
+`audit_pdf` 可传入 `baseline`。两版共用同一份规范，按物理页号对照。正文重新分页时，应另行核对内容。批量审阅的 `items` 逐项记录原段落、表格位置标记、动作和原文范围，起点包含在内，终点不含。返回内容可能含有原文。

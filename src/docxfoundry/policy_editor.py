@@ -7,14 +7,17 @@ from tkinter import filedialog, messagebox, ttk
 from .profile import Profile
 
 
-def configure(parent, selected):
+def configure(parent, selected, zh=True):
+    def t(en, cn):
+        return cn if zh else en
+
     try:
         policy = Profile.load(Path(selected.get())) if selected.get() else Profile()
     except (ValueError, OSError) as err:
-        messagebox.showerror("打开规范失败", str(err), parent=parent)
+        messagebox.showerror(t("Could not open profile", "打开规范失败"), str(err), parent=parent)
         return
     win = tk.Toplevel(parent)
-    win.title("打印规范  ·  DocxFoundry")
+    win.title(t("Print profile  ·  DocxFoundry", "打印规范  ·  DocxFoundry"))
     win.transient(parent)
     win.grab_set()
     panel = ttk.Frame(win, padding=16)
@@ -35,35 +38,38 @@ def configure(parent, selected):
         )
         control.grid(row=row, column=2 * column + 1, padx=5)
 
-    field("name", "规范名称", policy.name, 0, 0)
-    field("binding", "装订方式", page["binding"], 0, 1, ["left", "mirror"])
+    field("name", t("Name", "规范名称"), policy.name, 0, 0)
+    field("binding", t("Binding", "装订方式"), page["binding"], 0, 1, ["left", "mirror"])
     for i, (k, name) in enumerate(
         [
-            ("width", "纸宽"),
-            ("height", "纸高"),
-            ("top", "上边距"),
-            ("bottom", "下边距"),
-            ("left", "左边距"),
-            ("right", "右边距"),
-            ("gutter", "装订线"),
+            ("width", t("Width", "纸宽")),
+            ("height", t("Height", "纸高")),
+            ("top", t("Top", "上边距")),
+            ("bottom", t("Bottom", "下边距")),
+            ("left", t("Left", "左边距")),
+            ("right", t("Right", "右边距")),
+            ("gutter", t("Gutter", "装订线")),
         ]
     ):
         field(k, name + " (mm)", page[k], 1 + i // 2, i % 2)
-    field("tolerance_mm", "允许偏差 (mm)", policy.tolerance_mm, 4, 1)
-    field("anchor", "起点检测", policy.anchor, 5, 0, ["none", "first", "leftmost"])
-    field("body_page", "正文起始物理页", policy.body_page, 5, 1)
-    field("folio", "页码格式", policy.folio or "", 6, 0)
+    field("tolerance_mm", t("Tolerance (mm)", "允许偏差 (mm)"), policy.tolerance_mm, 4, 1)
+    field("anchor", t("Text origin", "起点检测"), policy.anchor, 5, 0, ["none", "first", "leftmost"])
+    field("body_page", t("First body page", "正文起始物理页"), policy.body_page, 5, 1)
+    field("folio", t("Page label", "页码格式"), policy.folio or "", 6, 0)
     enabled = tk.BooleanVar(value=bool(head))
-    ttk.Checkbutton(panel, variable=enabled, text="设置奇偶页眉").grid(
+    ttk.Checkbutton(panel, variable=enabled, text=t("Use running heads", "设置奇偶页眉")).grid(
         row=6, column=2, columnspan=2, sticky="w"
     )
-    field("odd", "奇数页眉", head.get("odd", ""), 7, 0)
-    field("even", "偶数页眉", head.get("even", ""), 7, 1)
-    field("from_section", "页眉起始节", head.get("from_section", 1), 8, 0)
-    field("from_page", "页眉起始物理页", head.get("from_page", 1), 8, 1)
+    field("odd", t("Odd pages", "奇数页眉"), head.get("odd", ""), 7, 0)
+    field("even", t("Even pages", "偶数页眉"), head.get("even", ""), 7, 1)
+    field("from_section", t("First section", "页眉起始节"), head.get("from_section", 1), 8, 0)
+    field("from_page", t("First header page", "页眉起始物理页"), head.get("from_page", 1), 8, 1)
     ttk.Label(
         panel,
-        text="left 固定靠左，mirror 镜像装订。first 测首行，leftmost 测最左文字，none 跳过。\n页码用 {n} 表示数字，例如 -{n}-。原有样式与分节例外随文件保留。",
+        text=t(
+            "Use left for fixed binding or mirror for facing pages. Choose first for the first line, leftmost for the leftmost text,\nor none to skip alignment. Use {n} for the page number. Styles and section overrides are preserved.",
+            "left 固定靠左，mirror 镜像装订。first 测首行，leftmost 测最左文字，none 跳过。\n页码用 {n} 表示数字，例如 -{n}-。原有样式与分节例外随文件保留。",
+        ),
     ).grid(row=9, columnspan=4, sticky="w", pady=12)
 
     def save():
@@ -86,8 +92,8 @@ def configure(parent, selected):
                 selected.set(f)
                 win.destroy()
         except (ValueError, OSError) as err:
-            messagebox.showerror("无法另存规范", str(err)[:400], parent=win)
+            messagebox.showerror(t("Could not save profile", "无法另存规范"), str(err)[:400], parent=win)
 
-    ttk.Button(panel, text="另存规范并使用", command=save, style="Accent.TButton").grid(
-        row=10, column=2, columnspan=2, sticky="e"
-    )
+    ttk.Button(
+        panel, text=t("Save profile and use", "另存规范并使用"), command=save, style="Accent.TButton"
+    ).grid(row=10, column=2, columnspan=2, sticky="e")

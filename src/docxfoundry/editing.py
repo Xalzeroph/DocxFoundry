@@ -1,5 +1,6 @@
 """Revision-scoped paragraph addresses and Word-native review operations."""
 
+from bisect import bisect_right
 from collections import defaultdict
 from copy import deepcopy
 from itertools import count
@@ -61,7 +62,6 @@ def _apply_block(doc, block: Block, edits: list[Edit], author: str | None, ids):
         ends.append(length)
     if length != len(text):
         raise ValueError("Text is not directly editable")
-    from bisect import bisect_right
 
     for start, end, op in reversed(spans):
         if any(c in op.old + op.new for c in "\t\r\n") or (
@@ -106,6 +106,18 @@ def _apply_block(doc, block: Block, edits: list[Edit], author: str | None, ids):
             first.addprevious(_slice(nodes[-1], suffix))
         for node in nodes:
             p._p.remove(node)
+    return [
+        dict(
+            paragraph=block.index,
+            table=block.table,
+            start=start,
+            end=end,
+            action=op.action,
+            old=op.old,
+            new=op.new,
+        )
+        for start, end, op in spans
+    ]
 
 
 def patch(
@@ -122,15 +134,17 @@ def patch(
     doc = load_doc(path)
     used = doc._element.xpath(".//@w:id") if author else []
     ids = count(1 + max((int(x) for x in used if x.isdecimal()), default=0))
+    items = []
     for b in blocks(doc):
         if batch := grouped.pop(b.index, None):
-            _apply_block(doc, b, batch, author, ids)
+            items.extend(_apply_block(doc, b, batch, author, ids))
             if not grouped:
                 break
     if grouped:
         raise ValueError(f"Unknown paragraphs: {sorted(grouped)}")
     result = dict(
         changes=len(edits),
+        items=items,
         comments=sum(e.action == "comment" for e in edits),
         author=author,
         preview=preview,

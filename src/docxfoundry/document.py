@@ -420,4 +420,6 @@ def content_signature(doc):
     h = sha256()
     for x in doc._element.xpath(".//w:t | .//m:t | .//w:instrText | .//w:delText"):
         h.update(x.tag.encode() + b"\x00" + (x.text or "").encode() + b"\x00")
+    for node in doc._element.xpath(".//w:pStyle | .//w:rStyle | .//w:tblStyle | .//w:ilvl | .//w:numId"):
+        h.update(node.tag.encode() + b"\x00" + node.get(qn("w:val"), "").encode() + b"\x00")
     return h.digest(), objects(doc)

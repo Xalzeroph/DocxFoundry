@@ -47,4 +47,6 @@ jobs:
       - run: uv run --no-sync docxfoundry render examples/sampling.pdf --page 1 -o scratch/page.png
       - run: uv run --no-sync docxfoundry convert examples/sampling.pdf --mode text -o scratch/extracted.docx
       - run: uv run --no-sync docxfoundry convert examples/sampling.pdf --mode facsimile -o scratch/pages.docx
+      - run: node --check src/docxfoundry/assets/review.js
+      - run: uv run --no-sync docxfoundry audit examples/signal-notes.pdf -p examples/signal.yaml --baseline examples/signal-notes-draft.pdf --html scratch/review.html --summary
       - run: uv build --no-sources
