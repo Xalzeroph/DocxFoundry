@@ -74,12 +74,15 @@ def _article_source(src: Path, work: Path, start: int) -> Path:
 
 def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
     with ZipFile(src) as archive:
-        cached_toc = bool(re.search(rb">\s*TOC\s", archive.read("word/document.xml")))
-        cjk = any(
-            CJK.search(archive.read(n).decode("utf-8-sig"))
-            for n in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml")
-            if n in archive.namelist()
-        )
+        cjk = cached_toc = False
+        extended: set[str] = set()
+        for key in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
+            if key not in archive.namelist():
+                continue
+            part = archive.read(key).decode("utf-8-sig")
+            cached_toc |= bool(re.search(r">\s*TOC\s", part))
+            cjk |= bool(CJK.search(part))
+            extended.update(re.findall(r"[\u0370-\u052f\u1f00-\u1fff\u2190-\u23ff]", part))
     if font and re.search(r"[^\w .-]", font):
         raise ValueError("Use a font family name")
     compiler = require(tex)
@@ -142,8 +145,18 @@ def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
     ]
     if tex == "xelatex":
         args.append("--pdf-engine-opt=-no-shell-escape")
-    if sys.platform == "win32":
+    if sys.platform == "win32" or (extended and sys.platform == "darwin"):
         args += ["-V", "mainfont=Times New Roman"]
+    elif extended:
+        # Latin Modern lacks Greek and Cyrillic text glyphs outside math mode.
+        matcher = shutil.which("fc-match")
+        if matcher:
+            charset = " ".join(f"{ord(char):x}" for char in sorted(extended))
+            family = subprocess.check_output(
+                [matcher, "-f", "%{family[0]}", "serif:charset=" + charset], text=True
+            ).strip()
+            if family and re.fullmatch(r"[\w .-]+", family):
+                args += ["-V", "mainfont=" + family]
     if toc:
         args.append("--toc")
     if cjk:
