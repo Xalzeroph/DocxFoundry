@@ -53,3 +53,9 @@ This example assumes a cover section, running heads beginning on physical page 3
 Originals are never selected as destinations. A new file or directory name is required. The HTML contains embedded page images; do not share it more widely than the input. For an agent, grant a dedicated workspace containing only permitted material. A rooted MCP service limits path selection, not native process capabilities. Keep untrusted files away from Word and Quarto. They can process fields, linked material or project code.
 
 An output marked `pass` refers to the enabled rendered checks. A successful `apply` means the main text, math text, field instructions and counted object inventory survived the edit, not byte equality of every package part. Digitally signed or macro-enabled input is refused. Keep the original for proprietary Word extensions and confirm using the target editor.
+
+## Object bounds and page alignment
+
+`check_bounds` defaults to true. PDFium reports axis-aligned object envelopes for text, vector paths, images and forms. The audit checks objects intersecting the body, skips full-page backgrounds within tolerance and records the largest overrun on each edge in millimetres. A stroke envelope can be larger than its visible ink. Clipping paths, rotated text, page decorations and objects entirely in a header or footer need visual review.
+
+The comparison matches unique normalized body lines, weighted by length. Both pages must choose each other and share more than half their distinct line content in both directions. Unpaired pages include ambiguous matches. `added_pages` and `removed_pages` list unmatched current and earlier numbers respectively. Each version applies parity and section rules using its own physical numbers. Review `moved` for changes to page location.

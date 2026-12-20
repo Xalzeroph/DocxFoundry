@@ -16,6 +16,22 @@
 
 <p align="center"><a href="docs/conversion.md">Conversion guide</a> · <a href="docs/agents.md">Agent setup</a> · <a href="docs/policy.md">Profile reference</a> · <a href="examples/signal-notes.pdf">Sample PDF</a></p>
 
+## <img src="docs/art/book.svg" width="22" alt=""> Write in Markdown. Deliver in Word or PDF.
+
+Open a manuscript in Studio, edit equations beside the live preview and jump to any heading with **Ctrl+K**. Export an editable DOCX, typeset the paper with XeLaTeX or publish a Word and PDF pair with a layout report.
+
+[![Studio with a Markdown editor, live equations, a table and export controls](docs/studio-en.jpg)](docs/studio.md)
+
+From a checkout, install [uv](https://docs.astral.sh/uv/) and Node.js. On Windows, double-click [start.cmd](start.cmd) for the native Tauri window. For the browser workspace run these commands.
+
+~~~sh
+npm ci --prefix studio
+npm run build --prefix studio
+uv run --locked docxfoundry studio
+~~~
+
+[Studio guide](docs/studio.md) · [English manuscript](examples/aliasing.md) · [Engine setup](docs/conversion.md)
+
 ## <img src="docs/art/page.svg" width="22" alt=""> See where a page moved
 
 The [draft](examples/signal-notes-draft.pdf) starts page 2 at **20 mm**. The profile requires **25 mm**. Compare both exports to see exactly where the text moved, then check that the running heads and page numbers still match.
@@ -33,7 +49,7 @@ Open `scratch/compare.html` and select **Page 2** under **Resolved findings**. C
 
 ## <img src="docs/art/start.svg" width="22" alt=""> Run the four-page demo
 
-On Windows, double-click [start.cmd](start.cmd) to open the workbench. It uses Tk and follows the system language. To select English and generate an editable example, run the following commands.
+The native profile editor uses Tk and follows the system language. To select English and generate an editable example, run the following commands.
 
 ~~~sh
 uv sync --locked
@@ -80,7 +96,7 @@ uv run docxfoundry read scratch/example/input.docx --query "Batch 1.1"
 uv run docxfoundry patch scratch/example/input.docx --edits examples/review.json --author Reviewer --expect REVISION -o scratch/reviewed.docx --preview
 ~~~
 
-The preview lists each original character range, the surrounding paragraph index and whether it is inside a table. The [MCP guide](docs/agents.md) covers all 12 tools. A client can request a single page image, inspect only matching paragraphs, or receive audit exceptions. External conversion programs require explicit opt-in.
+The preview lists each original character range, the surrounding paragraph index and whether it is inside a table. The [MCP guide](docs/agents.md) covers all 15 tools. A client can request a single page image, inspect only matching paragraphs, or receive audit exceptions. External conversion programs require explicit opt-in.
 
 ## <img src="docs/art/book.svg" width="22" alt=""> Integrate and contribute
 

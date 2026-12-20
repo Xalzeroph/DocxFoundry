@@ -11,8 +11,9 @@ from docx.oxml.ns import qn
 from docx.text.run import Run
 from pydantic import BaseModel, ConfigDict, Field
 
-from .document import Block, blocks, load_doc, read_blocks, revision, xml
+from .document import Block, blocks, load_doc, revision, xml
 from .engine import output
+from .manuscript import read_blocks
 
 
 class Edit(BaseModel):

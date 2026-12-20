@@ -16,6 +16,22 @@
 
 <p align="center"><a href="docs/zh.md">桌面操作</a> · <a href="docs/conversion.md">格式转换</a> · <a href="docs/agents.md">Agent 接入</a> · <a href="examples/sampling.pdf">排版样张</a></p>
 
+## <img src="docs/art/book.svg" width="22" alt=""> 从 Markdown 写到 Word 成稿
+
+在一个窗口里写正文、预览公式、检查表格，按 **Ctrl+K** 跳到章节。交付时可选择 XeLaTeX 重排，或套用打印规范生成 Word、PDF 和逐页报告。
+
+[![Studio 中文界面，含章节、Markdown、公式与导出设置](docs/studio-zh.jpg)](docs/studio.md)
+
+使用源码时先安装 [uv](https://docs.astral.sh/uv/) 和 Node.js。在 Windows 上双击 [start.cmd](start.cmd) 打开 Tauri 原生窗口。浏览器版在仓库目录运行以下命令。
+
+~~~sh
+npm ci --prefix studio
+npm run build --prefix studio
+uv run --locked docxfoundry studio
+~~~
+
+[工作台使用方法](docs/studio.md) · [双语样稿](examples/sampling.md) · [转换引擎](docs/conversion.md)
+
 ## <img src="docs/art/page.svg" width="22" alt=""> 为什么两页看起来没有对齐
 
 一份实验报告的每一节都设了 10 mm 装订线，偶数页的正文却比奇数页向左偏了 10 mm。修好装订线后，又有 15 页出现了错误的页眉。DocxFoundry 分别读取 Word 设置和最终 PDF 坐标，把偏差标到具体页面。
@@ -35,7 +51,7 @@ uv run docxfoundry audit examples/signal-notes.pdf -p examples/signal.yaml --bas
 
 ## <img src="docs/art/start.svg" width="22" alt=""> 第一次使用
 
-安装 [uv](https://docs.astral.sh/uv/)，下载仓库并解压。在 Windows 上可直接双击 [start.cmd](start.cmd)。要生成配套的四页示例，请在仓库目录中运行下列命令。
+要打开排版规范编辑器并生成配套的四页示例，请在仓库目录中运行下列命令。
 
 ~~~sh
 uv sync --locked
@@ -88,7 +104,7 @@ uv run docxfoundry read scratch/example/input.docx --query "Batch 1.1"
 uv run docxfoundry patch scratch/example/input.docx --edits examples/review.json --author Reviewer --expect REVISION -o scratch/reviewed.docx --preview
 ~~~
 
-[12 个 MCP 工具](docs/agents.md)支持按词检索、游标翻页、指定字符位置、批量修订和单页图片预览。外部转换程序需要按模式显式开启。工作目录以外的路径会被拒绝。
+[15 个 MCP 工具](docs/agents.md)支持按词检索、游标翻页、指定字符位置、批量修订和单页图片预览。外部转换程序需要按模式显式开启。工作目录以外的路径会被拒绝。
 
 ## <img src="docs/art/book.svg" width="22" alt=""> Python 接口与开发
 

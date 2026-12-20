@@ -34,6 +34,11 @@ const text = {
   header: ["Running head", "页眉"],
   footer: ["Page number", "页码"],
   paper: ["Paper size", "纸张尺寸"],
+  bounds: ["Body bounds", "正文边界"],
+  "bounds.left": ["Left overflow", "左侧越界"],
+  "bounds.right": ["Right overflow", "右侧越界"],
+  "bounds.top": ["Top overflow", "上方越界"],
+  "bounds.bottom": ["Bottom overflow", "下方越界"],
   anchor: ["Body alignment", "正文对齐"],
   "anchor.x": ["Body offset", "正文起点偏移"],
   "anchor.missing": ["No body text", "未找到正文"],
@@ -182,32 +187,28 @@ function translate() {
   if (comparison) {
     const c = comparison;
     $("changes").textContent = zh
-      ? "按物理页对照 " +
-        c.file +
-        " · 消除 " +
+      ? "正文匹配 " +
+        c.matched +
+        " 页，其中 " +
+        c.moved.length +
+        " 页移动。消除 " +
         c.resolved.length +
         " 项，新增 " +
         c.new +
         " 项，持续 " +
         c.persistent +
-        " 项。增加 " +
-        c.added_pages.length +
-        " 页，减少 " +
-        c.removed_pages.length +
-        " 页。"
-      : "By page vs " +
-        c.file +
-        " · " +
+        " 项。"
+      : c.matched +
+        " matched by content · " +
+        c.moved.length +
+        " moved. " +
         c.resolved.length +
         " resolved, " +
         c.new +
         " new, " +
         c.persistent +
-        " persistent. " +
-        c.added_pages.length +
-        " added pages, " +
-        c.removed_pages.length +
-        " removed.";
+        " persistent.";
+    $("changes").title = c.file;
   }
   $("checks").replaceChildren();
   add($("checks"), "h2", t("checks"));
@@ -223,11 +224,24 @@ function translate() {
   if (comparison) {
     const c = comparison;
     for (const [name, ids] of [
-      [zh ? "新增页" : "Added pages", c.added_pages],
-      [zh ? "移除页" : "Removed pages", c.removed_pages],
+      [zh ? "新版未配对" : "Unmatched current pages", c.added_pages],
+      [zh ? "旧版未配对" : "Unmatched earlier pages", c.removed_pages],
       [zh ? "旧版未测量" : "Earlier pages without text", c.unmeasured],
     ]) {
       if (ids.length) add(resolved, "p", name + " · " + ids.join(", "));
+    }
+    for (const move of c.moved) {
+      const item = add(
+        resolved,
+        "button",
+        pageName(move.baseline_page) + " → " + pageName(move.page),
+        "item moved",
+      );
+      item.onclick = () => {
+        if (compact.matches) body.classList.add("hide-panel");
+        cur = move.page - 1;
+        setMode("compare");
+      };
     }
     if (c.resolved.length) add(resolved, "h2", zh ? "已消除的偏差" : "Resolved findings");
     for (const issue of c.resolved) {
@@ -278,6 +292,8 @@ function renderIssues() {
           (issue.actual != null ? unit : ""),
       );
     }
+    if (issue.overrun_mm)
+      add(item, "small", (zh ? "越界 " : "Overflow ") + issue.overrun_mm + " mm · " + issue.kind);
     if (issue.change) add(item, "small", t(issue.change));
     if (issue.page) {
       if (!rowsByPage.has(issue.page)) rowsByPage.set(issue.page, []);
@@ -303,6 +319,18 @@ function sheet(p, label, wrong) {
       if (wrong && p.x_mm != null)
         add(sheet, "i", "", "actual").style.left = (p.x_mm * 100) / p.width_mm + "%";
     }
+    if (guides)
+      for (const hit of p.overflows || []) {
+        const [x, y, r, b] = hit.box_mm;
+        const el = add(sheet, "span", "", "overflow-box");
+        el.title = t(hit.code) + " · " + hit.overrun_mm + " mm";
+        Object.assign(el.style, {
+          left: (x * 100) / p.width_mm + "%",
+          top: (y * 100) / p.height_mm + "%",
+          width: ((r - x) * 100) / p.width_mm + "%",
+          height: ((b - y) * 100) / p.height_mm + "%",
+        });
+      }
     sheet.onclick = () => {
       if (mode !== "compare") {
         cur = p.page - 1;
@@ -366,7 +394,7 @@ function show(index) {
     const old = current.baseline;
     sheet(
       old,
-      t("prior") + " · " + pageName(cur + 1),
+      old ? t("prior") + " · " + pageName(old.page) : t("absent"),
       old && Math.abs(old.x_mm - old.expected_mm) > report.tolerance_mm,
     );
   }

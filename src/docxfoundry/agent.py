@@ -3,8 +3,10 @@
 from pathlib import Path
 
 from . import (
+    Change,
     Edit,
     Profile,
+    Session,
     audit,
     convert,
     edit,
@@ -13,9 +15,9 @@ from . import (
     inspect,
     patch,
     plan,
-    read_blocks,
     read_pdf,
     render_page,
+    restructure,
 )
 from .pages import summary
 
@@ -24,6 +26,7 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
     from mcp.server.fastmcp import FastMCP, Image
 
     root = root.resolve(strict=True)
+    session = Session()
     service = FastMCP("DocxFoundry")
 
     def local(name: str, extensions=(".docx",)):
@@ -78,9 +81,50 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
         return summary(audit(local(document, (".pdf",)), rules(profile), baseline=earlier))
 
     @service.tool()
-    def read_docx(document: str, query: str = "", cursor: int = 0, limit: int = 20) -> dict[str, object]:
-        """Find case-sensitive paragraph and table text. Continue with next_cursor. Use returned revision and paragraph indices."""
-        return read_blocks(local(document), query, cursor, limit)
+    def read_docx(
+        document: str,
+        query: str = "",
+        cursor: int = 0,
+        limit: int = 20,
+        section: str | None = None,
+        kind: str | None = None,
+    ) -> dict[str, object]:
+        """Read Word blocks and cell coordinates. Use kind=heading then section with a heading id."""
+        return session.read(
+            local(document), query=query, cursor=cursor, limit=limit, section=section, kind=kind
+        )
+
+    @service.tool()
+    def read_markdown(
+        document: str,
+        query: str = "",
+        cursor: int = 0,
+        limit: int = 20,
+        section: str | None = None,
+        kind: str | None = None,
+    ) -> dict[str, object]:
+        """Read Markdown source blocks with line ranges, ids, heading hierarchy and revision."""
+        return session.read(
+            local(document, (".md",)),
+            query=query,
+            cursor=cursor,
+            limit=limit,
+            section=section,
+            kind=kind,
+        )
+
+    @service.tool()
+    def revise_blocks(
+        document: str, output: str, revision: str, operations: list[Change], preview: bool = True
+    ) -> dict[str, object]:
+        """Structural edits by target id. For move_after, value is the destination id. Word split uses a string offset. Writes a copy without tracked changes."""
+        path = local(document, (".md", ".docx"))
+        result = restructure(
+            path, local(output, (path.suffix.lower(),)), operations, revision, preview=preview
+        )
+        if not preview:
+            result["document"] = output
+        return result
 
     @service.tool()
     def read_pdf_pages(
@@ -90,9 +134,14 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
         return read_pdf(local(document, (".pdf",)), start, limit, query)
 
     @service.tool()
-    def preview_page(document: str, page: int = 1, dpi: int = 144) -> Image:
-        """Return the chosen physical PDF page as a PNG image for visual inspection."""
-        return Image(data=render_page(local(document, (".pdf",)), page, dpi), format="png")
+    def preview_page(
+        document: str,
+        page: int = 1,
+        dpi: int = 144,
+        box_mm: tuple[float, float, float, float] | None = None,
+    ) -> Image:
+        """Return a PNG for one page or crop to box_mm [left,top,right,bottom] in mm from top left."""
+        return Image(data=render_page(local(document, (".pdf",)), page, dpi, box_mm), format="png")
 
     @service.tool()
     def patch_docx(
@@ -113,7 +162,7 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
 
         return {name: dict(source=a, target=b) for name, (a, b) in ROUTES.items() if name in allowed}
 
-    allowed = {"text", "facsimile", *allow_conversion}
+    allowed = {"text", "facsimile", "pdf-md", "recover-word", "recover-md", *allow_conversion}
 
     @service.tool()
     def convert_document(
@@ -127,13 +176,14 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
         toc: bool = False,
         tex: str = "xelatex",
         from_section: int = 1,
+        embed_source: bool = False,
     ) -> dict[str, object]:
         """Convert to a new file. Check conversion_modes first. Facsimile pages are images, text mode extracts editable lines."""
         if mode not in allowed:
             raise ValueError("Engine disabled. See conversion_modes.")
         result = convert(
-            local(document, (".pdf", ".docx", ".md")),
-            local(output, (".pdf", ".docx", ".md")),
+            local(document, (".pdf", ".docx", ".md", ".tex")),
+            local(output, (".pdf", ".docx", ".md", ".tex")),
             mode,
             expected=revision,
             dpi=dpi,
@@ -142,8 +192,35 @@ def serve(root: Path, allow_conversion: tuple[str, ...] = ()):
             toc=toc,
             tex=tex,
             from_section=from_section,
+            embed_source=embed_source,
         )
         result["document"] = output
         return result
+
+    @service.tool()
+    def release_manuscript(
+        document: str,
+        profile: str,
+        folder: str,
+        revision: str,
+        renderer: str = "word",
+        baseline: str | None = None,
+    ) -> dict[str, object]:
+        """Format, render, audit and return a release receipt. Renderer must be enabled, plus compose for Markdown."""
+        from .publication import publish_manuscript
+
+        src = local(document, (".md", ".docx"))
+        if renderer not in allowed or (src.suffix.lower() == ".md" and "compose" not in allowed):
+            raise ValueError("Enable the selected renderer and any required compose conversion")
+        if not revision:
+            raise ValueError("Pass the current revision")
+        return publish_manuscript(
+            src,
+            rules(profile),
+            local(folder, ("",)),
+            renderer=renderer,
+            baseline=local(baseline, (".pdf",)) if baseline else None,
+            expected=revision,
+        )
 
     service.run(transport="stdio")

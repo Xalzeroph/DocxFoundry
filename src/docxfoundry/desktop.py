@@ -172,7 +172,7 @@ class Workbench:
         types = {
             "document": "*.docx",
             "format": "*.docx",
-            "convert": "*.docx *.pdf *.md",
+            "convert": "*.docx *.pdf *.md *.tex",
             "review": "*.pdf *.docx",
         }
         field(0, t("Source", "原稿"), self.source, types[self.task])
@@ -302,6 +302,13 @@ class Workbench:
             "ocr": "OCR",
             "markdown": "Pandoc",
             "compose": "Pandoc",
+            "article": "LaTeX",
+            "word-tex": "Pandoc",
+            "md-tex": "Pandoc",
+            "tex-word": "Pandoc",
+            "pdf-md": t("Extract text", "提取文字"),
+            "recover-md": t("Embedded source", "提取内嵌源稿"),
+            "recover-word": t("Embedded source", "提取内嵌源稿"),
         }
         ext = Path(self.source.get()).suffix.lower()
         self.modes = [
@@ -332,7 +339,7 @@ class Workbench:
             ttk.Label(self.extras, text=label).pack(side="left")
             ttk.Entry(self.extras, width=10, textvariable=var).pack(side="left", padx=10)
 
-        if self.mode == "latex":
+        if self.mode in ("latex", "article"):
             ttk.Combobox(
                 self.extras,
                 textvariable=self.tex,
@@ -340,7 +347,8 @@ class Workbench:
                 width=12,
                 values=["xelatex", "tectonic"],
             ).pack(side="left", padx=(0, 15))
-            entry(t("First section", "起始节"), self.section)
+            if self.mode == "latex":
+                entry(t("First section", "起始节"), self.section)
             ttk.Checkbutton(self.extras, text=t("Contents", "目录"), variable=self.toc).pack(side="left")
         if self.mode in ("ocr", "facsimile"):
             entry("DPI", self.dpi)
@@ -361,8 +369,12 @@ class Workbench:
                 return self.error(t("Choose a matching source file.", "请选择支持的文件。"))
             required, suffix = ROUTES[self.mode]
             options["mode"] = self.mode
-            if self.mode == "latex":
-                options.update(tex=self.tex.get(), toc=self.toc.get(), from_section=self.section.get())
+            if self.mode in ("latex", "article"):
+                options.update(
+                    tex=self.tex.get(),
+                    toc=self.toc.get(),
+                    from_section=self.section.get() if self.mode == "latex" else 1,
+                )
             if self.mode in ("ocr", "facsimile"):
                 options.update(language=self.language.get(), dpi=self.dpi.get())
             for key in ("dpi", "from_section"):

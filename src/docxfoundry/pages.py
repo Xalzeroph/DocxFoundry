@@ -8,11 +8,12 @@ from threading import RLock
 import pypdfium2 as pdfium
 from pypdfium2 import raw
 
+from .alignment import compare, fingerprints
+from .geometry import POINT, body_bounds, overflows
 from .profile import Profile
 
 # PDFium requires serial API access within one process.
 PDF_LOCK = RLock()
-POINT = 25.4 / 72
 
 
 def compact(s: str) -> str:
@@ -48,7 +49,7 @@ def preview(page, width):
         bitmap.close()
 
 
-def _measure(path: Path, profile: Profile, images: bool) -> dict:
+def _measure(path: Path, profile: Profile, images: bool, matching: bool = True) -> dict:
     rows: list[dict] = []
     issues = []
     section = 1
@@ -75,6 +76,13 @@ def _measure(path: Path, profile: Profile, images: bool) -> dict:
                 )
                 if images:
                     row["thumbnail"] = preview(page, 1200)
+                if profile.check_bounds and n >= profile.body_page:
+                    box = body_bounds(page, layout, n)
+                    hits = overflows(page, box, profile.tolerance_mm)
+                    row["bounds_mm"] = [round(a, 2) for a in box]
+                    if hits:
+                        row["overflows"] = hits
+                        issues.extend(hit | {"page": n} for hit in hits)
                 rows.append(row)
             finally:
                 page.close()
@@ -83,6 +91,8 @@ def _measure(path: Path, profile: Profile, images: bool) -> dict:
                 if abs(actual * POINT - expected) > profile.tolerance_mm:
                     flag("paper." + dim, n, expected, round(actual * POINT, 2))
             body = [s for s in spans if layout.top <= s[0] <= height * POINT - layout.bottom]
+            if matching:
+                row["_lines"] = fingerprints(s[2] for s in body)
             if not spans:
                 unmeasured.append(n)
                 row["unmeasured"] = True
@@ -122,6 +132,7 @@ def _measure(path: Path, profile: Profile, images: bool) -> dict:
         "tolerance_mm": profile.tolerance_mm,
         "file": path.name,
         "checks": ["paper"]
+        + (["bounds"] if profile.check_bounds else [])
         + (["header"] if profile.headers else [])
         + (["footer"] if profile.folio else [])
         + (["anchor"] if profile.anchor != "none" else []),
@@ -131,57 +142,13 @@ def _measure(path: Path, profile: Profile, images: bool) -> dict:
     }
 
 
-def _compare(current: dict, prior: dict) -> dict:
-    """Pair by physical page and check. Missing pages cannot count as fixes."""
-    pages = current["pages"]
-    old = prior["pages"]
-    shared = min(len(old), len(pages))
-
-    def indexed(report):
-        return {
-            (i["page"], "anchor" if i["code"].startswith("anchor.") else i["code"]): i
-            for i in report["issues"]
-        }
-
-    then, now = indexed(prior), indexed(current)
-
-    def comparable(page):
-        return (
-            page is not None
-            and page <= shared
-            and not (pages[page - 1].get("unmeasured") or old[page - 1].get("unmeasured"))
-        )
-
-    resolved = []
-    for key, issue in then.items():
-        page = key[0]
-        if key not in now and comparable(page):
-            resolved.append(issue)
-    for key, issue in now.items():
-        page = key[0]
-        issue["change"] = ("persistent" if key in then else "new") if comparable(page) else "unpaired"
-    for i in range(shared):
-        current_page, before = pages[i], old[i]
-        current_page["baseline"] = before
-        if "x_mm" in current_page and "x_mm" in before:
-            current_page["shift_mm"] = round(current_page["x_mm"] - before["x_mm"], 2)
-    return dict(
-        file=prior["file"],
-        page_count=len(old),
-        resolved=resolved,
-        added_pages=list(range(shared + 1, len(pages) + 1)),
-        removed_pages=list(range(shared + 1, len(old) + 1)),
-        unmeasured=prior["unmeasured"],
-        new=sum(i["change"] == "new" for i in now.values()),
-        persistent=sum(i["change"] == "persistent" for i in now.values()),
-    )
-
-
 def audit(path: Path, profile: Profile, *, images: bool = False, baseline: Path | None = None) -> dict:
-    """Assess current pages and optionally pair measurements from an earlier export."""
-    result = _measure(path, profile, images)
+    """Assess current pages and optionally pair corresponding body content from an earlier export."""
+    result = _measure(path, profile, images, baseline is not None)
     if baseline:
-        result["comparison"] = _compare(result, _measure(baseline, profile, images))
+        result["comparison"] = compare(result, _measure(baseline, profile, images))
+        for row in result["pages"]:
+            row.pop("_lines", None)
     return result
 
 

@@ -16,7 +16,8 @@ import pypdfium2 as pdfium
 from .document import load_doc, objects, revision
 from .engine import compile_source, finalize, output
 from .pages import PDF_LOCK
-from .pdf_import import import_pdf
+from .pdf_import import import_pdf, opened_page, page_text
+from .sources import attach, recover
 from .tools import pandoc, require, tool
 
 ROUTES = {
@@ -30,6 +31,13 @@ ROUTES = {
     "ocr": (".pdf", ".docx"),
     "markdown": (".docx", ".md"),
     "compose": (".md", ".docx"),
+    "article": (".md", ".pdf"),
+    "md-tex": (".md", ".tex"),
+    "word-tex": (".docx", ".tex"),
+    "tex-word": (".tex", ".docx"),
+    "pdf-md": (".pdf", ".md"),
+    "recover-word": (".pdf", ".docx"),
+    "recover-md": (".pdf", ".md"),
 }
 CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]")
 
@@ -73,16 +81,23 @@ def _article_source(src: Path, work: Path, start: int) -> Path:
 
 
 def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
-    with ZipFile(src) as archive:
-        cjk = cached_toc = False
-        extended: set[str] = set()
-        for key in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
-            if key not in archive.namelist():
-                continue
-            part = archive.read(key).decode("utf-8-sig")
-            cached_toc |= bool(re.search(r">\s*TOC\s", part))
-            cjk |= bool(CJK.search(part))
-            extended.update(re.findall(r"[\u0370-\u052f\u1f00-\u1fff\u2190-\u23ff]", part))
+    markdown = src.suffix.lower() == ".md"
+    if markdown:
+        body = src.read_text(encoding="utf-8-sig")
+        cjk = bool(CJK.search(body))
+        cached_toc = False
+        extended = set(re.findall(r"[\u0370-\u052f\u1f00-\u1fff\u2190-\u23ff]", body))
+    else:
+        with ZipFile(src) as archive:
+            cjk = cached_toc = False
+            extended: set[str] = set()
+            for key in ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml"):
+                if key not in archive.namelist():
+                    continue
+                part = archive.read(key).decode("utf-8-sig")
+                cached_toc |= bool(re.search(r">\s*TOC\s", part))
+                cjk |= bool(CJK.search(part))
+                extended.update(re.findall(r"[\u0370-\u052f\u1f00-\u1fff\u2190-\u23ff]", part))
     if font and re.search(r"[^\w .-]", font):
         raise ValueError("Use a font family name")
     compiler = require(tex)
@@ -119,7 +134,7 @@ def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
     )
     args = [
         *pandoc(),
-        "--from=docx",
+        "--from=markdown-raw_tex-raw_html-raw_attribute-latex_macros" if markdown else "--from=docx",
         "--to=latex",
         "--lua-filter=" + str(Path(__file__).resolve().parent / "assets" / "equations.lua"),
         "--standalone",
@@ -180,7 +195,7 @@ def _typeset(src: Path, tmp: Path, font: str | None, tex: str, toc: bool):
 
 
 def _export(src, tmp, mode, font, tex, toc):
-    if mode == "latex":
+    if mode in ("latex", "article"):
         return _typeset(src, tmp, font, tex, toc)
     if mode == "word":
         pdf = finalize(src, tmp.parent / "word")
@@ -245,11 +260,16 @@ def convert(
     toc: bool = False,
     from_section: int = 1,
     expected: str | None = None,
+    embed_source: bool = False,
 ) -> dict:
     src = source.resolve(strict=True)
     if mode not in ROUTES or ROUTES[mode] != (src.suffix.lower(), dest.suffix.lower()):
         raise ValueError(f"Choose a matching conversion from {ROUTES}")
-    if mode != "latex" and (from_section != 1 or toc or font is not None or tex != "xelatex"):
+    if embed_source and dest.suffix.lower() != ".pdf":
+        raise ValueError("Only PDF exports can embed a source")
+    if mode != "latex" and from_section != 1:
+        raise ValueError("Section selection requires a Word manuscript")
+    if mode not in ("latex", "article") and (toc or font is not None or tex != "xelatex"):
         raise ValueError("Typesetting options require LaTeX mode")
     if dpi <= 0 or tex not in ("xelatex", "tectonic"):
         raise ValueError("Use a positive dpi and a supported LaTeX engine")
@@ -264,16 +284,53 @@ def convert(
     with output(dest.absolute(), dest.suffix.lower()) as tmp:
         if dest.suffix.lower() == ".pdf":
             manuscript = src
-            if mode == "latex":
+            if mode in ("latex", "article"):
                 manuscript = _article_source(src, tmp.parent, from_section)
                 result["from_section"] = from_section
             result.update(_export(manuscript, tmp, mode, font, tex, toc))
+            if embed_source:
+                attach(tmp, src)
+                result["embedded_source"] = src.suffix.lower()
             with PDF_LOCK, pdfium.PdfDocument(tmp) as pdf:
                 result["pages"] = len(pdf)
+        elif mode == "recover-md":
+            recover(src, tmp)
+        elif mode in ("word-tex", "md-tex"):
+            result["warnings"] = _run(
+                [
+                    *pandoc(),
+                    "--sandbox",
+                    "--standalone",
+                    "--wrap=none",
+                    "-t",
+                    "latex",
+                    str(src),
+                    "-o",
+                    str(tmp),
+                ],
+                tmp.parent,
+            )
+            if mode == "word-tex" and objects(load_doc(src))["drawings"]:
+                result["warnings"].append(
+                    "The TeX file references external media. Supply the corresponding image files before compiling."
+                )
+        elif mode == "pdf-md":
+            with PDF_LOCK, pdfium.PdfDocument(src) as pdf, tmp.open("w", encoding="utf8") as f:
+                result["pages"] = len(pdf)
+                missing = []
+                for i in range(len(pdf)):
+                    with opened_page(pdf, i) as page:
+                        content = page_text(page)
+                        if not content:
+                            missing.append(i + 1)
+                        f.write(f"<!-- page {i + 1} -->\n\n{content}\n\n")
+                result["needs_ocr"] = missing
         elif mode == "markdown":
             result["warnings"] = _markdown(src, tmp)
         else:
-            if mode == "compose":
+            if mode == "recover-word":
+                recover(src, tmp)
+            elif mode in ("compose", "tex-word"):
                 compile_source(src, tmp)
             elif mode == "layout":
                 _run([require("pdf2docx"), "convert", str(src), "--docx_file=" + str(tmp)], tmp.parent)

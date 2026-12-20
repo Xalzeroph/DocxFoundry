@@ -10,6 +10,7 @@ import click
 from yaml import YAMLError
 
 from . import (
+    Change,
     Edit,
     Profile,
     audit,
@@ -28,6 +29,7 @@ from . import (
     read_pdf,
     reference,
     render_page,
+    restructure,
 )
 from .conversion import ROUTES
 
@@ -90,12 +92,42 @@ def inspect_cmd(document):
     "--cursor", type=click.IntRange(min=0), help="Zero-based DOCX paragraph or one-based PDF page."
 )
 @click.option("--limit", type=click.IntRange(min=1))
-def read_cmd(document, query, cursor, limit):
-    """Find paragraphs and table cells, or read a window of PDF pages."""
+@click.option("--section", help="Heading id returned by read --kind heading.")
+@click.option("--kind", help="Filter by block kind such as heading, cell, table, equation or fence.")
+def read_cmd(document, query, cursor, limit, section, kind):
+    """Read Word or Markdown blocks, or a window of PDF pages."""
     if document.suffix.lower() == ".pdf":
+        if section or kind:
+            raise click.UsageError("Section and kind filters require Markdown or Word")
         emit(read_pdf(document, 1 if cursor is None else cursor, limit or 1, query))
     else:
-        emit(read_blocks(document, query, cursor or 0, limit or 20))
+        emit(read_blocks(document, query, cursor or 0, limit or 20, section=section, kind=kind))
+
+
+@cli.command("revise")
+@click.argument("document", type=source)
+@click.option(
+    "--operations",
+    type=click.File("r", encoding="utf-8-sig"),
+    required=True,
+    help="JSON array, or - for stdin.",
+)
+@click.option("--expect", required=True)
+@click.option("--write", is_flag=True, help="Write a new file. Default is preview.")
+@dest
+def revise_cmd(document, operations, expect, write, out):
+    """Edit Markdown or Word blocks by id in one batch. Preview by default."""
+    from pydantic import TypeAdapter
+
+    emit(
+        restructure(
+            document,
+            out,
+            TypeAdapter(list[Change]).validate_json(operations.read()),
+            expect,
+            preview=not write,
+        )
+    )
 
 
 @cli.command("render")
@@ -103,12 +135,13 @@ def read_cmd(document, query, cursor, limit):
 @click.option("--page", type=click.IntRange(min=1), default=1)
 @click.option("--dpi", type=click.IntRange(min=1), default=144)
 @dest
-def render_cmd(document, page, dpi, out):
+@click.option("--box-mm", nargs=4, type=float, help="Crop to left, top, right, bottom in millimetres.")
+def render_cmd(document, page, dpi, out, box_mm):
     """Render a physical PDF page to PNG."""
     from .engine import output
 
     with output(out, ".png") as tmp:
-        tmp.write_bytes(render_page(document, page, dpi))
+        tmp.write_bytes(render_page(document, page, dpi, box_mm))
     emit({"page": page, "image": out})
 
 
@@ -153,7 +186,12 @@ def patch_cmd(document, edits, expect, author, preview, out):
 @click.option("--toc", is_flag=True, help="Generate a LaTeX table of contents.")
 @click.option("--expect", help="Require a specific input revision.")
 @dest
-def convert_cmd(document, mode, dpi, language, font, tex, toc, from_section, expect, out):
+@click.option(
+    "--embed-source",
+    is_flag=True,
+    help="Include the entire private source as a recoverable PDF attachment.",
+)
+def convert_cmd(document, mode, dpi, language, font, tex, toc, from_section, expect, out, embed_source):
     """Convert between DOCX, PDF and Markdown with an explicit engine."""
     emit(
         convert(
@@ -167,6 +205,7 @@ def convert_cmd(document, mode, dpi, language, font, tex, toc, from_section, exp
             toc=toc,
             from_section=from_section,
             expected=expect,
+            embed_source=embed_source,
         )
     )
 
@@ -259,7 +298,7 @@ def check_pdf(pdf, profile, html, summary, baseline=None):
 @policy
 @click.option("--html", type=target, help="Self-contained report including page images.")
 @click.option("--summary", is_flag=True, help="Only return exceptions and totals.")
-@click.option("--baseline", type=source, help="Compare the same physical pages in an earlier PDF.")
+@click.option("--baseline", type=source, help="Match body content to an earlier PDF.")
 def audit_cmd(pdf, profile, html, summary, baseline):
     """Measure actual PDF coordinates, headers and visible folios. Issues exit 2."""
     check_pdf(pdf, Profile.load(profile), html, summary, baseline)
@@ -279,6 +318,35 @@ def publish_cmd(document, insert, bookmark, profile, out):
         check_pdf(pdf, rules, out / "review.html", True)
     else:
         emit({"document": out / "document.docx", "pdf": pdf})
+
+
+@cli.command("studio")
+@click.option("--no-browser", is_flag=True, help="Print the private session URL without opening it.")
+@click.option("--native", is_flag=True, help="Launch the Windows Tauri window with the desktop extra.")
+def studio_cmd(no_browser, native):
+    """Open the local writing and review workspace. Stop with Ctrl+C."""
+    from .studio import launch
+
+    launch(not no_browser, native)
+
+
+@cli.command("release")
+@click.argument("document", type=source)
+@policy
+@dest
+@click.option("--renderer", type=click.Choice(["word", "office"]), default="word")
+@click.option("--baseline", type=source)
+@click.option("--expect")
+def release_cmd(document, profile, out, renderer, baseline, expect):
+    """Format Markdown or Word, render, audit and publish a new folder."""
+    from .publication import publish_manuscript
+
+    result = publish_manuscript(
+        document, Profile.load(profile), out, renderer=renderer, baseline=baseline, expected=expect
+    )
+    emit(result)
+    if result["audit"]["status"] != "pass":
+        raise click.exceptions.Exit(2)
 
 
 @cli.command("desktop")

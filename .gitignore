@@ -18,3 +18,5 @@ build/
 outputs/
 scratch/
 .tools/
+studio/node_modules/
+src/docxfoundry/assets/studio/

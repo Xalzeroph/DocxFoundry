@@ -9,9 +9,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from docx import Document
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.oxml.ns import qn
 from docx.shared import Pt
 
-from .document import apply_layout, content_signature, load_doc, plan, revision
+from .document import apply_layout, content_signature, load_doc, plan, revision, xml
 from .profile import Profile
 from .tools import pandoc, require
 
@@ -71,6 +73,44 @@ def reference(profile: Profile, dest: Path, template: Path | None = None):
         doc.save(str(tmp))
 
 
+def _flow(doc):
+    """Keep generated headings and rows together. Leave supplied Word templates alone."""
+    # Word's legacy table model extends the edge by the outer cell padding.
+    settings = doc.settings.element
+    compat = settings.find(qn("w:compat"))
+    if compat is None:
+        compat = xml("compat")
+        settings.append(compat)
+    if not settings.xpath('./w:compat/w:compatSetting[@w:name="compatibilityMode"]'):
+        compat.append(
+            xml(
+                "compatSetting",
+                name="compatibilityMode",
+                uri="http://schemas.microsoft.com/office/word",
+                val=15,
+            )
+        )
+    doc.styles["Normal"].paragraph_format.widow_control = True
+    for p in doc.paragraphs:
+        if p.style and p.style.name.startswith("Heading "):
+            p.paragraph_format.keep_with_next = True
+            p.paragraph_format.keep_together = True
+    for table in doc.tables:
+        table.alignment = WD_TABLE_ALIGNMENT.CENTER
+        prop = table._tbl.tblPr
+        width = prop.find(qn("w:tblW"))
+        if width is not None:
+            width.set(qn("w:type"), "pct")
+            width.set(qn("w:w"), "5000")
+        for row in table.rows:
+            tr = row._tr.get_or_add_trPr()
+            if tr.find(qn("w:cantSplit")) is None:
+                tr.insert(0, xml("cantSplit"))
+            if tr.find(qn("w:tblHeader")) is not None:
+                for p in row._tr.xpath("./w:tc/w:p"):
+                    p.get_or_add_pPr().get_or_add_keepNext()
+
+
 def compile_source(source: Path, dest: Path, ref: Path | None = None):
     """For trusted sources. Quarto may execute code specified in the project."""
     with output(dest, ".docx") as tmp:
@@ -98,7 +138,10 @@ def compile_source(source: Path, dest: Path, ref: Path | None = None):
             subprocess.run(
                 [*args, str(source.resolve()), "-o", str(tmp)], cwd=source.resolve().parent, check=True
             )
-        load_doc(tmp)
+        doc = load_doc(tmp)
+        if not ref and source.suffix.lower() in (".md", ".tex"):
+            _flow(doc)
+            doc.save(str(tmp))
 
 
 def finalize(source: Path, folder: Path, *, insert: Path | None = None, bookmark: str | None = None):

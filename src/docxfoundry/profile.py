@@ -73,6 +73,7 @@ class Profile(Model):
     anchor: Literal["none", "first", "leftmost"] = "none"
     folio: str | None = None
     tolerance_mm: MM = 0.5
+    check_bounds: bool = True
     evidence: dict[str, str] = Field(default_factory=dict)
 
     @model_validator(mode="after")

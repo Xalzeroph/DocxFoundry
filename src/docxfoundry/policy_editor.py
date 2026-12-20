@@ -72,9 +72,15 @@ def configure(parent, selected, zh=True):
         ),
     ).grid(row=9, columnspan=4, sticky="w", pady=12)
 
+    bounds = tk.BooleanVar(value=policy.check_bounds)
+    ttk.Checkbutton(panel, variable=bounds, text=t("Check body bounds", "检测正文越界")).grid(
+        row=10, column=0, columnspan=2, sticky="w"
+    )
+
     def save():
         try:
             data = current.copy()
+            data["check_bounds"] = bounds.get()
             data["page_mm"] = {key: values[key].get() for key in page}
             data.update({k: values[k].get() for k in ("name", "body_page", "anchor", "tolerance_mm")})
             data["folio"] = values["folio"].get() or None

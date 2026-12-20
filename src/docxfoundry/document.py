@@ -84,7 +84,7 @@ def extract(path: Path) -> Profile:
         section_mm=sections,
         styles={k: style_of(doc.styles[k]) for k in names if k in doc.styles},
         evidence={
-            "page_mm": "Observed section settings. Compare with written requirements and screenshots.",
+            "page_mm": "Section settings with profile defaults for unspecified dimensions. Compare with written requirements.",
             "styles": "Direct properties of used paragraph styles. Inherited properties omitted.",
         },
     )
@@ -145,37 +145,6 @@ def blocks(doc) -> Iterator[Block]:
         yield Block(index, Paragraph(node, doc), bool(node.xpath("ancestor::w:tc")), protected)
 
 
-def read_blocks(path: Path, query: str = "", cursor: int = 0, limit: int = 20) -> dict:
-    """Return a bounded page of matches in document order, with absolute paragraph indices."""
-    if cursor < 0 or limit < 1:
-        raise ValueError("Use a nonnegative cursor and a positive limit")
-    version = revision(path)
-    results = []
-    next_cursor = None
-    for b in blocks(load_doc(path)):
-        if b.index < cursor:
-            continue
-        text = b.text
-        if query not in text:
-            continue
-        if len(results) == limit:
-            next_cursor = b.index
-            break
-        style = b.paragraph.style
-        results.append(
-            dict(
-                paragraph=b.index,
-                text=text,
-                style=style.name if style else None,
-                table=b.table,
-                protected=b.protected,
-            )
-        )
-    if version != revision(path):
-        raise ValueError("Document changed while reading")
-    return dict(revision=version, blocks=results, next_cursor=next_cursor)
-
-
 def inspect(path: Path) -> dict:
     doc = load_doc(path)
     heads = []
@@ -207,7 +176,7 @@ def inspect(path: Path) -> dict:
         revision=revision(path),
         objects=objects(doc),
         paragraphs=total,
-        sections=[layout_of(doc, s).model_dump() for s in doc.sections],
+        sections=[layout_of(doc, s).model_dump(exclude_unset=True) for s in doc.sections],
         odd_even=doc.settings.odd_and_even_pages_header_footer,
         outline=heads,
         requirement_candidates=evidence,
@@ -226,9 +195,9 @@ def plan(path: Path, policy: Profile) -> dict:
             changes.append(dict(target=scope, property=key, before=old, after=new))
 
     for i, sec in enumerate(doc.sections, 1):
-        actual = layout_of(doc, sec).model_dump()
+        actual = layout_of(doc, sec).model_dump(exclude_unset=True)
         for key, new in policy.layout(i).model_dump().items():
-            change(f"section:{i}", key, actual[key], new)
+            change(f"section:{i}", key, actual.get(key), new)
     if any(i > len(doc.sections) for i in policy.section_mm):
         raise ValueError("Profile refers to a section absent from the document")
     if policy.headers:
@@ -243,7 +212,7 @@ def plan(path: Path, policy: Profile) -> dict:
             raise ValueError(f"No such style: {name}")
         actual = style_of(doc.styles[name]).model_dump()
         for key, new in typo.model_dump(exclude_none=True).items():
-            change("style:" + name, key, actual[key], new)
+            change("style:" + name, key, actual.get(key), new)
     return dict(
         revision=revision(path),
         profile_revision=policy.revision,

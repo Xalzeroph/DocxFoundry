@@ -11,6 +11,7 @@ from docx.enum.section import WD_SECTION
 from docx.oxml.ns import qn
 from docx.shared import Mm, Pt
 
+from .geometry import POINT
 from .pages import PDF_LOCK
 from .tools import require
 
@@ -53,8 +54,15 @@ def read_pdf(path: Path, start: int = 1, limit: int = 1, query: str = "") -> dic
     )
 
 
-def _png(page, dpi):
-    bitmap = page.render(scale=dpi / 72)
+def _png(page, dpi, box_mm=None):
+    crop = (0, 0, 0, 0)
+    if box_mm is not None:
+        x, y, r, b = box_mm
+        width, height = page.get_size()
+        if not 0 <= x < r or not 0 <= y < b or x >= width * POINT or y >= height * POINT:
+            raise ValueError("Choose a nonempty page rectangle in millimetres")
+        crop = (x / POINT, max(0, height - b / POINT), max(0, width - r / POINT), y / POINT)
+    bitmap = page.render(scale=dpi / 72, crop=crop)
     try:
         image = BytesIO()
         bitmap.to_pil().save(image, format="PNG")
@@ -63,7 +71,9 @@ def _png(page, dpi):
         bitmap.close()
 
 
-def render_page(path: Path, page: int = 1, dpi: int = 144) -> bytes:
+def render_page(
+    path: Path, page: int = 1, dpi: int = 144, box_mm: tuple[float, float, float, float] | None = None
+) -> bytes:
     """Render a single physical page, without writing intermediate files."""
     if page < 1 or dpi <= 0:
         raise ValueError("Use a positive page number and resolution")
@@ -71,7 +81,7 @@ def render_page(path: Path, page: int = 1, dpi: int = 144) -> bytes:
         if page > len(pdf):
             raise ValueError(f"Page {page} exceeds the {len(pdf)} pages available")
         with opened_page(pdf, page - 1) as selected:
-            return _png(selected, dpi)
+            return _png(selected, dpi, box_mm)
 
 
 def _ocr(page, dpi, language):

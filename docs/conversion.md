@@ -71,3 +71,22 @@ Use `layout` for a born-digital PDF. It infers structure, so review merged cells
 还原表格时先用 `layout`。需要识别扫描件时先运行 `tesseract --list-langs` 确认语言包。仅需保留页面外观时选 `facsimile`。文字提取与 OCR 都可能重新换页。PDF 逆向恢复的公式、引用域、表格和修订数量应与原始文件分别核对。
 
 External engines run locally with your account's file access. Process trusted inputs only. Output filenames must be new. A nonzero exit code means conversion failed. The JSON result lists the route, file digest and available document measurements.
+
+## Markdown and source recovery
+
+| Route | Input | Output | Notes |
+|---|---|---|---|
+| `article` | Markdown | PDF | Pandoc and XeLaTeX or Tectonic, optional `--toc` |
+| `word-tex`, `md-tex` | DOCX, Markdown | TeX | Standalone text with external media references |
+| `tex-word` | TeX | DOCX | Pandoc translates supported mathematics to native Word equations |
+| `pdf-md` | PDF | Markdown | Extracted text and physical page comments, `needs_ocr` identifies image-only pages |
+| `recover-word`, `recover-md` | PDF | DOCX, Markdown | Extract an explicitly embedded original, without conversion |
+
+~~~sh
+uv run docxfoundry convert examples/aliasing.md --mode article --embed-source -o scratch/with-source.pdf
+uv run docxfoundry convert scratch/with-source.pdf --mode recover-md -o scratch/recovered.md
+~~~
+
+**Private source warning.** The attachment contains the whole source file. It can expose comments, revision history and omitted sections. It contains no adjacent files. Keep `--embed-source` off for a reading copy. Recovery returns the attached bytes even if someone later edits the PDF. It does not establish authorship or that both versions still match.
+
+**原稿隐私。** 开启 `--embed-source` 后，收件人能提取完整原稿，包括批注、修订和未排入 PDF 的部分。普通 PDF 没有这份附件，仍需按用途选择版面还原、文字提取或 OCR。

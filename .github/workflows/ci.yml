@@ -25,12 +25,15 @@ jobs:
         with:
           version: "0.12.17"
           enable-cache: true
+      - run: npm ci --prefix studio --no-audit --no-fund
+      - run: npm run build --prefix studio
       - run: uv python install ${{ matrix.python }}
       - run: uv sync --locked --extra agent --python ${{ matrix.python }}
       - run: uv run --no-sync ruff check .
       - run: uv run --no-sync ruff format --check .
       - run: uv run --no-sync ty check src
       - run: uv run --no-sync docxfoundry doctor
+      - run: uv run --no-sync docxfoundry read examples/aliasing.md --kind heading
       - run: uv run --no-sync docxfoundry demo scratch
       - run: uv run --no-sync docxfoundry apply scratch/input.docx -p scratch/policy.yaml -o scratch/ready.docx
       - run: uv run --no-sync docxfoundry extract scratch/ready.docx -o scratch/extracted.json
@@ -49,4 +52,9 @@ jobs:
       - run: uv run --no-sync docxfoundry convert examples/sampling.pdf --mode facsimile -o scratch/pages.docx
       - run: node --check src/docxfoundry/assets/review.js
       - run: uv run --no-sync docxfoundry audit examples/signal-notes.pdf -p examples/signal.yaml --baseline examples/signal-notes-draft.pdf --html scratch/review.html --summary
+      - run: uv run --no-sync docxfoundry render examples/signal-notes.pdf --page 2 --box-mm 15 20 190 80 -o scratch/region.png
       - run: uv build --no-sources
+      - name: Check installed Studio assets
+        shell: bash
+        run: |
+          uv run --no-sync python -c 'from glob import glob;from zipfile import ZipFile; z=ZipFile(glob("dist/*.whl")[0]);assert all(z.getinfo("docxfoundry/assets/studio/"+name).file_size for name in ("index.html","studio.js","studio.css","THIRD_PARTY.txt"))'

@@ -37,6 +37,9 @@ uv sync --locked --extra agent
 | Apply · 另存排版稿 | `apply_format` | Rechecks both revisions before applying |
 | Suggest · 单处修订 | `track_edit` | One uniquely matched change |
 | Review · 批量审阅 | `patch_docx` | Targeted changes and comments, preview defaults to true |
+| Markdown · 读稿 | `read_markdown` | Heading scopes, line ranges and source blocks |
+| Structure · 结构编辑 | `revise_blocks` | Preview or commit one batch to a new file |
+| Publish · 交付 | `release_manuscript` | Apply a profile, render and audit a delivery folder |
 | Read PDF · 查看页面文字 | `read_pdf_pages` | Searchable text, physical page and OCR hint |
 | View PDF · 查看视觉效果 | `preview_page` | One PNG returned to the client, no file written |
 | Audit · 排版检查 | `audit_pdf` | Page exceptions without thumbnails |
@@ -75,8 +78,29 @@ MCP 默认只启用文字提取与整页图像两种转换。可信工作区可�
 
 ## What changed between exports? · 两次导出的差异
 
-Call `audit_pdf` with `{"document":"final.pdf","profile":"print.yaml","baseline":"draft.pdf"}`. Both PDFs use the same profile. Findings refer to one-based physical pages. The optional `comparison` contains resolved checks, counts of new and persistent issues, and lists of added and removed page numbers. Check `unmeasured` in both the report and the comparison. Pagination changes can move content across page numbers.
+Call `audit_pdf` with `{"document":"final.pdf","profile":"print.yaml","baseline":"draft.pdf"}`. Both PDFs use the same profile. Findings refer to one-based physical pages. The optional `comparison` contains resolved checks, counts of new and persistent issues, and lists of unmatched page numbers in both versions. Check `unmeasured` in both the report and the comparison. Pagination changes can move content across page numbers.
 
 For `patch_docx`, each item in `items` gives the source paragraph, table membership, action, text and a zero-based half-open range `[start, end)`. Offsets count Unicode code points. Keep this result as private as the source.
 
-`audit_pdf` 可传入 `baseline`。两版共用同一份规范，按物理页号对照。正文重新分页时，应另行核对内容。批量审阅的 `items` 逐项记录原段落、表格位置标记、动作和原文范围，起点包含在内，终点不含。返回内容可能含有原文。
+`audit_pdf` 可传入 `baseline`。两版共用同一份规范，按正文内容配对，按物理页号检查打印规则。正文重新分页时，应另行核对内容。批量审阅的 `items` 逐项记录原段落、表格位置标记、动作和原文范围，起点包含在内，终点不含。返回内容可能含有原文。
+
+## Read, edit and publish
+
+1. Read `examples/aliasing.md` using `read_markdown` with `kind="heading"`. Reuse a returned `id` as `section`. A section includes nested headings up to the next peer or parent. DOCX cell coordinates are one-based physical table, row and cell indices. Merged cells can span visual columns.
+2. Pass `revision`, a new output path and `operations` to `revise_blocks`. A target is an ID from the current revision. IDs use Word paragraph IDs where available and content plus occurrence otherwise. Re-read after writing. Each operation in a batch addresses distinct blocks.
+3. Both formats accept `replace`, `delete`, `insert_before`, `insert_after` and `move_after`. For moves, `value` is the destination ID. A heading edit affects the heading block alone. Word also supports `style`, `split` (offset as a string) and `merge_next` (optional joining text). Use `patch_docx` for tracked inline edits. Structural edits produce a separate copy without tracked changes.
+4. For trusted workspaces, enable `--allow-conversion word` or `--allow-conversion office`, and `--allow-conversion compose` for Markdown. Pass the chosen renderer to `release_manuscript`. Read `audit.status` before sharing any output.
+5. For an overflow, `preview_page` accepts `box_mm` as left, top, right and bottom coordinates measured from the top left. Expand the rectangle for context around thin rules.
+
+The running server keeps a single manuscript index keyed by file metadata. Writing checks the full source revision. Restarting the service clears the index.
+
+~~~sh
+uv run docxfoundry read examples/aliasing.md --kind heading
+uv run docxfoundry revise examples/aliasing.md --operations changes.json --expect REVISION -o scratch/edited.md
+~~~
+
+Replace the placeholders with values from the read result. Add `--write` to commit the preview.
+
+~~~json
+[{"target":"BLOCK_ID","action":"replace","value":"## Reading the sampled spectrum"}]
+~~~

@@ -652,3 +652,15 @@ h2 {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+
+.overflow-box {
+  position: absolute;
+  outline: 2px solid #dc5622;
+  background: #ff6d3024;
+  min-height: 2px;
+  min-width: 2px;
+}
+.item.moved {
+  border-left-color: var(--green);
+  background: var(--soft);
+}
